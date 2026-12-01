@@ -59,7 +59,14 @@ console.log(`[Prerender] Rendered ${home.size} characters of initial markup for 
 fs.writeFileSync(distIndexPath, home.html, 'utf-8')
 console.log('[Prerender] Saved prerendered dist/index.html.')
 
-console.log('[Prerender] 5. Creating legacy static route dist/IT-staffing-services-in-Coimbatore/index.html...')
+console.log('[Prerender] 5. Creating static route dist/careers/index.html and dist/careers.html...')
+const careersHtml = buildPage('/careers').html
+const careersDir = path.resolve(rootDir, 'dist', 'careers')
+fs.mkdirSync(careersDir, { recursive: true })
+fs.writeFileSync(path.resolve(careersDir, 'index.html'), careersHtml, 'utf-8')
+fs.writeFileSync(path.resolve(rootDir, 'dist', 'careers.html'), careersHtml, 'utf-8')
+
+console.log('[Prerender] 5b. Creating legacy static route dist/IT-staffing-services-in-Coimbatore/index.html...')
 const legacyDir = path.resolve(rootDir, 'dist', 'IT-staffing-services-in-Coimbatore')
 fs.mkdirSync(legacyDir, { recursive: true })
 fs.writeFileSync(path.resolve(legacyDir, 'index.html'), buildPage('/IT-staffing-services-in-Coimbatore').html, 'utf-8')

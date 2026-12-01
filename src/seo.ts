@@ -15,7 +15,7 @@ export const DEFAULT_SITE_URL = 'https://smrikaam.com'
 /** Business facts. Only information that is already published on the website. */
 export const BUSINESS = {
   email: 'contact@smrikaam.com',
-  telephone: '+91-9150684601',
+  telephone: '+91-6383907984',
   address: {
     streetAddress: 'No. 19, Nataraj Nagar, Koundampalayam',
     addressLocality: 'Coimbatore',
@@ -57,6 +57,12 @@ export const HOME_META: PageMeta = {
   title: `IT & Non-IT Staffing Services in Coimbatore | ${BRAND_NAME}`,
   description:
     'SMRIKAAM WORKFORCE is a recruitment agency in Coimbatore offering IT & non-IT staffing, permanent placement, executive search & offshore teams in 48–72 hours.'
+}
+
+export const CAREERS_META: PageMeta = {
+  title: `Careers & Job Opportunities in Coimbatore | ${BRAND_NAME}`,
+  description:
+    'Explore IT, engineering, manufacturing, finance & sales job opportunities in Coimbatore and across India through SMRIKAAM WORKFORCE. Submit your resume today.'
 }
 
 /**
@@ -140,12 +146,14 @@ export function normalizePath(pathname: string): string {
 }
 
 export function getPageMeta(pathname: string): PageMeta {
-  return SECTION_ALIAS_META[normalizePath(pathname)] || HOME_META
+  const norm = normalizePath(pathname)
+  if (norm === '/careers') return CAREERS_META
+  return SECTION_ALIAS_META[norm] || HOME_META
 }
 
-/** Every URL of the single-page site canonicalises to the home page. */
-export function getCanonicalUrl(siteUrl: string): string {
-  return `${siteUrl}/`
+/** Home & legacy section URLs canonicalise to "/", while "/careers" canonicalises to "/careers". */
+export function getCanonicalUrl(siteUrl: string, pathname = '/'): string {
+  return normalizePath(pathname) === '/careers' ? `${siteUrl}/careers` : `${siteUrl}/`
 }
 
 /* ------------------------------------------------------------------ */
@@ -156,6 +164,33 @@ export interface FaqItem {
   q: string
   a: string
 }
+
+export const CAREERS_FAQ_ITEMS: FaqItem[] = [
+  {
+    q: 'How can I apply for a job?',
+    a: 'Explore current client openings on this page and click Apply Now on any matching role, or use Submit Your Resume below to share your profile.'
+  },
+  {
+    q: 'Can I submit my resume without applying for a specific job?',
+    a: 'Yes. Use the Submit Your Resume button to share your profile, preferred industry, job function, and experience. Submitting a resume allows our recruitment team to consider you for future client openings, though it does not guarantee employment or an interview.'
+  },
+  {
+    q: 'What industries do you recruit for?',
+    a: 'SMRIKAAM WORKFORCE recruits across IT & Technology, Engineering, Manufacturing, Healthcare, Finance & Accounting, Banking & Financial Services, Sales & Marketing, FMCG & Retail, Logistics & Supply Chain, Operations, Human Resources, and Customer Service.'
+  },
+  {
+    q: 'Can I apply for opportunities in different locations?',
+    a: 'Yes. While SMRIKAAM WORKFORCE is based in Coimbatore, Tamil Nadu, we support client mandates across India and eligible international engagements depending on role requirements.'
+  },
+  {
+    q: 'How will I know if my profile matches an opportunity?',
+    a: 'Our recruitment team reviews submitted profiles against active client requirements. If your skills and experience align with an opening, a recruiter will contact you directly by phone or email.'
+  },
+  {
+    q: 'Is there any recruitment fee for candidates?',
+    a: 'SMRIKAAM WORKFORCE operates as an employer-engaged staffing and recruitment partner. Candidates can confirm any role-specific engagement details directly with our recruitment team at contact@smrikaam.com.'
+  }
+]
 
 export const FAQ_ITEMS: FaqItem[] = [
   {
@@ -298,8 +333,12 @@ export const SERVICES: ServiceDef[] = [
 /* Structured data                                                     */
 /* ------------------------------------------------------------------ */
 
-export function buildSchemaGraph(siteUrl: string): Record<string, unknown> {
-  const home = getCanonicalUrl(siteUrl)
+export function buildSchemaGraph(siteUrl: string, pathname = '/'): Record<string, unknown> {
+  const isCareers = normalizePath(pathname) === '/careers'
+  const home = getCanonicalUrl(siteUrl, '/')
+  const pageUrl = getCanonicalUrl(siteUrl, pathname)
+  const pageMeta = getPageMeta(pathname)
+  const faqList = isCareers ? CAREERS_FAQ_ITEMS : FAQ_ITEMS
   const orgId = `${siteUrl}/#organization`
   const areaServed = SERVICE_AREA_COUNTRIES.map((name) => ({ '@type': 'Country', name }))
 
@@ -395,10 +434,10 @@ export function buildSchemaGraph(siteUrl: string): Record<string, unknown> {
       },
       {
         '@type': 'WebPage',
-        '@id': `${home}#webpage`,
-        url: home,
-        name: HOME_META.title,
-        description: HOME_META.description,
+        '@id': `${pageUrl}#webpage`,
+        url: pageUrl,
+        name: pageMeta.title,
+        description: pageMeta.description,
         isPartOf: { '@id': `${siteUrl}/#website` },
         about: { '@id': orgId },
         primaryImageOfPage: {
@@ -412,9 +451,9 @@ export function buildSchemaGraph(siteUrl: string): Record<string, unknown> {
       ...serviceNodes,
       {
         '@type': 'FAQPage',
-        '@id': `${home}#faq`,
-        isPartOf: { '@id': `${home}#webpage` },
-        mainEntity: FAQ_ITEMS.map((f) => ({
+        '@id': `${pageUrl}#faq`,
+        isPartOf: { '@id': `${pageUrl}#webpage` },
+        mainEntity: faqList.map((f) => ({
           '@type': 'Question',
           name: f.q,
           acceptedAnswer: { '@type': 'Answer', text: f.a }
@@ -479,7 +518,7 @@ export function renderHeadTags(opts: {
   const { siteUrl } = opts
   const analytics = cleanAnalyticsConfig(opts.analytics || {})
   const meta = getPageMeta(opts.pathname || '/')
-  const canonical = getCanonicalUrl(siteUrl)
+  const canonical = getCanonicalUrl(siteUrl, opts.pathname || '/')
   const ogImage = `${siteUrl}${OG_IMAGE_PATH}`
   const t = escapeHtml(meta.title)
   const d = escapeHtml(meta.description)
@@ -512,7 +551,7 @@ export function renderHeadTags(opts: {
     `<meta name="twitter:description" content="${d}" />`,
     `<meta name="twitter:image" content="${ogImage}" />`,
     `<meta name="twitter:image:alt" content="${escapeHtml(OG_IMAGE_ALT)}" />`,
-    `<script id="smrikaam-workforce-schema" type="application/ld+json">${serializeJsonLd(buildSchemaGraph(siteUrl))}</script>`
+    `<script id="smrikaam-workforce-schema" type="application/ld+json">${serializeJsonLd(buildSchemaGraph(siteUrl, opts.pathname || '/'))}</script>`
   ]
 
   if (analytics.gtmId) {
@@ -561,7 +600,11 @@ export function renderSitemapXml(siteUrl: string, lastmod: string): string {
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     '  <url>',
-    `    <loc>${getCanonicalUrl(siteUrl)}</loc>`,
+    `    <loc>${getCanonicalUrl(siteUrl, '/')}</loc>`,
+    `    <lastmod>${lastmod}</lastmod>`,
+    '  </url>',
+    '  <url>',
+    `    <loc>${getCanonicalUrl(siteUrl, '/careers')}</loc>`,
     `    <lastmod>${lastmod}</lastmod>`,
     '  </url>',
     '</urlset>',

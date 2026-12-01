@@ -5,9 +5,11 @@ import {
   MemoryRouter,
   Routes,
   Route,
-  useLocation
+  useLocation,
+  useNavigate
 } from 'react-router-dom'
 import './styles.css'
+import { CareersPage } from './CareersPage'
 import {
   BUSINESS,
   FAQ_ITEMS,
@@ -236,6 +238,11 @@ export function ScrollManager({
 
     const hash = window.location.hash.replace(/^#/, '')
     const pathname = location.pathname.replace(/\/$/, '')
+    if (pathname === '/careers') {
+      setActiveSection('careers')
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+      return
+    }
     const targetSection = hash || routeToSection[pathname]
 
     if (targetSection) {
@@ -318,7 +325,7 @@ export function SEOManager() {
     if (typeof document === 'undefined') return
 
     const meta = getPageMeta(pathname)
-    const canonicalUrl = getCanonicalUrl(SITE_URL)
+    const canonicalUrl = getCanonicalUrl(SITE_URL, pathname)
 
     const upsertMeta = (attr: 'name' | 'property', key: string, content: string) => {
       let tag = document.querySelector(`meta[${attr}="${key}"]`)
@@ -364,7 +371,7 @@ export function SEOManager() {
       script.type = 'application/ld+json'
       document.head.appendChild(script)
     }
-    script.textContent = serializeJsonLd(buildSchemaGraph(SITE_URL))
+    script.textContent = serializeJsonLd(buildSchemaGraph(SITE_URL, pathname))
   }, [pathname])
 
   return null
@@ -495,6 +502,13 @@ export function Header({
             FAQ
           </a>
           <a
+            href="/careers"
+            className={currentActive === 'careers' ? 'active' : ''}
+            onClick={(e) => handleLink(e, 'careers')}
+          >
+            CAREERS
+          </a>
+          <a
             href="#contact"
             className={currentActive === 'contact' ? 'active' : ''}
             onClick={(e) => handleLink(e, 'final-cta')}
@@ -544,7 +558,8 @@ export function Header({
           <a href="#payroll" className={currentActive === 'payroll' ? 'active' : ''} onClick={(e) => handleLink(e, 'payroll')}>08 PAYROLL &amp; COMPLIANCE</a>
           <a href="#locations" className={currentActive === 'locations' ? 'active' : ''} onClick={(e) => handleLink(e, 'locations')}>09 WHERE WE WORK</a>
           <a href="#faq" className={currentActive === 'faq' ? 'active' : ''} onClick={(e) => handleLink(e, 'faq')}>10 FAQS</a>
-          <a href="#contact" className={currentActive === 'contact' ? 'active' : ''} onClick={(e) => handleLink(e, 'final-cta')}>11 CONTACT US</a>
+          <a href="/careers" className={currentActive === 'careers' ? 'active' : ''} onClick={(e) => handleLink(e, 'careers')}>11 CAREERS</a>
+          <a href="#contact" className={currentActive === 'contact' ? 'active' : ''} onClick={(e) => handleLink(e, 'final-cta')}>12 CONTACT US</a>
         </div>
         <button
           type="button"
@@ -618,7 +633,7 @@ export function Footer({ onNavClick }: { onNavClick?: (e: React.MouseEvent, targ
           <h5>TALENT DESK</h5>
           <ul>
             <li><a href="mailto:contact@smrikaam.com" data-track="email_click">contact@smrikaam.com</a></li>
-            <li><a href="tel:+919150684601" data-track="phone_click">+91 9150684601</a></li>
+            <li><a href="tel:+916383907984" data-track="phone_click">+91-6383907984</a></li>
             <li><a href="#locations" onClick={(e) => handleLink(e, 'locations')}>India &amp; Global Delivery</a></li>
             <li><a href="#contact" onClick={(e) => handleLink(e, 'contact')}>Request Candidate Profiles</a></li>
           </ul>
@@ -1848,7 +1863,7 @@ export function ContactSection({
             </div>
             <div className="talento-contact-item">
               <span>PHONE / WHATSAPP</span>
-              <b><a href="tel:+919150684601" data-track="phone_click">+91-9150684601</a></b>
+              <b><a href="tel:+916383907984" data-track="phone_click">+91-6383907984</a></b>
             </div>
             <div className="talento-contact-item">
               <span>TALENT HUB LOCATION</span>
@@ -2355,8 +2370,15 @@ export function useActiveSectionScroll({
   setActiveSection: (sec: string) => void
   isScrollingFromClickRef: React.MutableRefObject<boolean>
 }) {
+  const { pathname } = useLocation()
+
   useEffect(() => {
     if (typeof window === 'undefined') return
+    const isCareers = pathname.replace(/\/+$/, '') === '/careers'
+    if (isCareers) {
+      setActiveSection('careers')
+      return
+    }
 
     const handleScroll = () => {
       if (isScrollingFromClickRef.current) return
@@ -2416,7 +2438,7 @@ export function useActiveSectionScroll({
     handleScroll()
 
     return () => window.removeEventListener('scroll', onScroll)
-  }, [setActiveSection, isScrollingFromClickRef])
+  }, [pathname, setActiveSection, isScrollingFromClickRef])
 }
 
 export function AppContent({
@@ -2456,6 +2478,10 @@ export function AppContent({
   isScrollingFromClickRef: React.MutableRefObject<boolean>
   clickTimerRef: React.MutableRefObject<ReturnType<typeof setTimeout> | null>
 }) {
+  const { pathname } = useLocation()
+  const navigate = useNavigate()
+  const isCareersRoute = pathname.replace(/\/+$/, '') === '/careers'
+
   useScrollReveal()
 
   useActiveSectionScroll({
@@ -2466,6 +2492,16 @@ export function AppContent({
   const handleNavClick = (e: React.MouseEvent, targetId: string) => {
     e.preventDefault()
     setMobileMenuOpen(false)
+
+    if (targetId === 'careers') {
+      setActiveSection('careers')
+      if (!isCareersRoute) {
+        navigate('/careers')
+      } else {
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+      }
+      return
+    }
 
     const navKeyMap: Record<string, string> = {
       hero: 'hero',
@@ -2491,6 +2527,12 @@ export function AppContent({
 
     const navKey = navKeyMap[targetId] || targetId
     setActiveSection(navKey)
+
+    if (isCareersRoute) {
+      const canonicalHash = targetId === 'final-cta' ? 'contact' : targetId
+      navigate(targetId === 'hero' ? '/' : `/#${canonicalHash}`)
+      return
+    }
 
     isScrollingFromClickRef.current = true
     if (clickTimerRef.current) clearTimeout(clickTimerRef.current)
@@ -2522,6 +2564,8 @@ export function AppContent({
 
       <main className="talento-main">
         <Routes>
+          <Route path="/careers" element={<CareersPage />} />
+          <Route path="/careers/*" element={<CareersPage />} />
           <Route
             path="*"
             element={
@@ -2717,7 +2761,9 @@ export function App({ initialPath }: { initialPath?: string }) {
 if (typeof document !== 'undefined') {
   const container = document.getElementById('root')
   if (container) {
-    if (container.hasChildNodes()) {
+    const isCareersPath = window.location.pathname.replace(/\/+$/, '') === '/careers'
+    const hasCareersMarkup = Boolean(container.querySelector('.talento-careers-page'))
+    if (container.hasChildNodes() && isCareersPath === hasCareersMarkup) {
       hydrateRoot(container, <App />)
     } else {
       createRoot(container).render(<App />)

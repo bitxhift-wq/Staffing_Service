@@ -36,15 +36,17 @@ export interface PageMeta {
     description: string;
 }
 export declare const HOME_META: PageMeta;
+export declare const CAREERS_META: PageMeta;
 export declare const SECTION_ALIAS_META: Record<string, PageMeta>;
 export declare function normalizePath(pathname: string): string;
 export declare function getPageMeta(pathname: string): PageMeta;
-/** Every URL of the single-page site canonicalises to the home page. */
-export declare function getCanonicalUrl(siteUrl: string): string;
+/** Home & legacy section URLs canonicalise to "/", while "/careers" canonicalises to "/careers". */
+export declare function getCanonicalUrl(siteUrl: string, pathname?: string): string;
 export interface FaqItem {
     q: string;
     a: string;
 }
+export declare const CAREERS_FAQ_ITEMS: FaqItem[];
 export declare const FAQ_ITEMS: FaqItem[];
 interface ServiceDef {
     id: string;
@@ -54,7 +56,7 @@ interface ServiceDef {
     anchor?: string;
 }
 export declare const SERVICES: ServiceDef[];
-export declare function buildSchemaGraph(siteUrl: string): Record<string, unknown>;
+export declare function buildSchemaGraph(siteUrl: string, pathname?: string): Record<string, unknown>;
 /** JSON for use inside an inline <script>: "<" is escaped so the tag can never be closed early. */
 export declare function serializeJsonLd(data: unknown): string;
 export interface AnalyticsConfig {
