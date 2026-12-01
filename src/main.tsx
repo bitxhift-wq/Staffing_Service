@@ -425,11 +425,11 @@ export function Header({
           aria-label="SMRIKAAM WORKFORCE — BRIDGING TALENT AND OPPORTUNITY"
         >
           <img
-            src="/assets/Smrikaam_Workforce_Logo_Transparent.svg"
+            src="/assets/smrikaam-workforce-combined-logo.png"
             alt="SMRIKAAM WORKFORCE — BRIDGING TALENT AND OPPORTUNITY"
             className="header-brand-logo"
-            width="325"
-            height="28"
+            width="1013"
+            height="76"
             decoding="async"
             loading="eager"
           />
@@ -542,7 +542,10 @@ export function Header({
       </header>
 
       {/* Mobile Drawer */}
-      <div className={`talento-mobile-drawer ${mobileMenuOpen ? 'open' : ''}`}>
+      <div
+        className={`talento-mobile-drawer ${mobileMenuOpen ? 'open' : ''}`}
+        aria-hidden={!mobileMenuOpen}
+      >
         <div className="talento-drawer-top">
           <span>SMRIKAAM WORKFORCE NAVIGATION</span>
           <button type="button" onClick={() => setMobileMenuOpen(false)}>✕</button>
@@ -592,11 +595,11 @@ export function Footer({ onNavClick }: { onNavClick?: (e: React.MouseEvent, targ
       <div className="talento-footer-grid">
         <div className="talento-footer-brand">
           <img
-            src="/assets/Smrikaam_Workforce_Logo_Transparent.svg"
+            src="/assets/smrikaam-workforce-combined-logo.png"
             alt="SMRIKAAM WORKFORCE — BRIDGING TALENT AND OPPORTUNITY"
             className="footer-brand-logo"
-            width="260"
-            height="23"
+            width="1024"
+            height="93"
             loading="lazy"
             decoding="async"
           />

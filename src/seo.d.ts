@@ -7,6 +7,7 @@
  *   - the client-side SEOManager and FAQ section.
  */
 export declare const BRAND_NAME = "SMRIKAAM WORKFORCE";
+export declare const ALTERNATE_BRAND_NAME = "SMRIKHIRE";
 export declare const BRAND_TAGLINE = "BRIDGING TALENT AND OPPORTUNITY";
 export declare const PARENT_ORG_NAME = "SMRIKAAM Technologies";
 export declare const DEFAULT_SITE_URL = "https://smrikaam.com";

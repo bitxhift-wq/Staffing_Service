@@ -69,6 +69,8 @@ html {
   #executive-search,
   #practice-areas,
   #technology-areas,
+  #key-job-functions,
+  #job-functions,
   #non-technology-areas,
   #offshore-teams,
   #payroll,
@@ -123,8 +125,8 @@ img {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: clamp(10px, 1.1vw, 22px);
-  padding: 0 clamp(16px, 2.2vw, 40px);
+  gap: clamp(8px, 0.9vw, 20px);
+  padding: 0 clamp(14px, 1.8vw, 36px);
 }
 
 .talento-header-divider {
@@ -148,15 +150,21 @@ img {
 
 .header-brand-logo {
   display: block;
-  width: clamp(190px, 17vw, 310px);
+  width: auto;
   height: auto;
-  aspect-ratio: 325 / 28;
+  max-width: clamp(228px, 19.8vw, 350px);
   max-height: 48px;
   object-fit: contain;
   object-position: left center;
   background-color: transparent;
   flex-shrink: 0;
   transition: opacity 0.2s ease;
+}
+
+@media (min-width: 1280px) and (max-width: 1359px) {
+  .header-brand-logo {
+    max-width: 228px;
+  }
 }
 
 .talento-brand:hover .header-brand-logo,
@@ -200,7 +208,7 @@ img {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: clamp(6px, 0.75vw, 18px);
+  gap: clamp(5px, 0.55vw, 16px);
   margin: 0;
   padding: 0;
 }
@@ -208,9 +216,9 @@ img {
 .talento-nav a {
   position: relative;
   font-family: var(--font-nav);
-  font-size: clamp(10px, 0.72vw, 11px);
+  font-size: clamp(9.5px, 0.68vw, 11px);
   font-weight: 600;
-  letter-spacing: clamp(0.02em, 0.03vw, 0.045em);
+  letter-spacing: clamp(0.01em, 0.02vw, 0.04em);
   text-transform: uppercase;
   color: #cccccc;
   transition: color 0.25s ease;
@@ -260,9 +268,9 @@ img {
   background-color: var(--white);
   color: var(--black);
   border: 1px solid var(--white);
-  padding: 8px clamp(12px, 1.1vw, 18px);
+  padding: 8px clamp(10px, 0.9vw, 16px);
   font-family: var(--font-nav);
-  font-size: clamp(10px, 0.76vw, 11px);
+  font-size: clamp(9.5px, 0.72vw, 11px);
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -306,12 +314,17 @@ img {
   flex-direction: column;
   padding: clamp(20px, 4vh, 30px) 6vw;
   overflow-y: auto;
+  visibility: hidden;
+  pointer-events: none;
   transform: translateY(-100%);
-  transition: transform 0.4s var(--ease);
+  transition: transform 0.4s var(--ease), visibility 0s linear 0.4s;
 }
 
 .talento-mobile-drawer.open {
+  visibility: visible;
+  pointer-events: auto;
   transform: translateY(0);
+  transition: transform 0.4s var(--ease), visibility 0s linear 0s;
 }
 
 .talento-drawer-top {
@@ -1809,6 +1822,7 @@ body.talento-animated .anim-scroll.is-revealed .talento-nontech-icon {
   background-color: #ffffff;
   border-bottom: 1px solid var(--border-grey);
   overflow: hidden;
+  overflow: clip;
   box-sizing: border-box;
 }
 
@@ -2326,6 +2340,7 @@ body.talento-animated .anim-scroll.is-revealed .talento-nontech-icon {
   inset: 0;
   pointer-events: none;
   overflow: hidden;
+  overflow: clip;
   z-index: 1;
 }
 
@@ -2953,7 +2968,7 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
   border: 1px solid var(--border-grey);
   padding: clamp(28px, 3.5vw, 44px);
   display: grid;
-  grid-template-columns: 80px 1fr auto;
+  grid-template-columns: 80px minmax(0, 1fr) auto;
   align-items: center;
   gap: 32px;
   max-width: var(--max-width);
@@ -3507,6 +3522,7 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
   font-size: 14px;
   font-weight: 600;
   color: var(--near-black);
+  overflow-wrap: anywhere;
 }
 
 .talento-contact-form-box {
@@ -3597,7 +3613,7 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
+  padding: clamp(12px, 3vw, 20px);
   animation: fadeIn 0.25s var(--ease);
 }
 
@@ -3635,7 +3651,7 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
 }
 
 .talento-modal-header {
-  padding: 24px 32px 18px;
+  padding: 20px clamp(16px, 4vw, 32px) 16px;
   border-bottom: 1px solid var(--border-grey);
   display: flex;
   align-items: flex-start;
@@ -3692,7 +3708,7 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
 }
 
 .talento-modal-body {
-  padding: 24px 32px 32px;
+  padding: 20px clamp(16px, 4vw, 32px) 28px;
 }
 
 /* ==========================================================================
@@ -3720,11 +3736,13 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
 .talento-footer-brand .footer-brand-logo {
   display: block;
   width: min(325px, 100%);
+  max-width: 100%;
   height: auto;
   object-fit: contain;
   object-position: left center;
-  background-color: transparent;
   margin-bottom: 20px;
+  background-color: transparent;
+  mix-blend-mode: lighten;
 }
 
 .talento-footer-brand p {
@@ -3758,6 +3776,7 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
   font-size: 13px;
   color: #999999;
   transition: color 0.2s ease;
+  overflow-wrap: anywhere;
 }
 
 .talento-footer-col li a:hover {
@@ -3780,6 +3799,27 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
 /* ==========================================================================
    RESPONSIVE DESIGN BREAKPOINTS
    ========================================================================== */
+@media (min-width: 1280px) and (max-width: 1380px) {
+  .talento-header {
+    padding: 0 18px;
+    gap: 10px;
+  }
+
+  .talento-nav {
+    gap: 6px;
+  }
+
+  .talento-nav a {
+    font-size: 9.5px;
+    letter-spacing: 0.012em;
+  }
+
+  .talento-btn-nav {
+    padding: 7px 11px;
+    font-size: 9.5px;
+  }
+}
+
 @media (max-width: 1280px) {
   .talento-footer-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -3797,6 +3837,13 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
     display: inline-flex;
     align-items: center;
     justify-content: center;
+  }
+
+  .header-brand-logo {
+    width: auto;
+    height: 28px;
+    max-width: min(375px, calc(100vw - 250px));
+    max-height: 32px;
   }
 }
 
@@ -4023,10 +4070,10 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
   }
 
   .header-brand-logo {
-    width: clamp(175px, 52vw, 240px);
-    max-width: 100%;
+    width: auto;
     height: auto;
-    aspect-ratio: 325 / 28;
+    max-width: min(320px, 100%);
+    max-height: 30px;
     object-fit: contain;
     object-position: left center;
     flex-shrink: 0;
@@ -4393,7 +4440,7 @@ body.talento-animated .talento-functions-section.is-revealed .talento-fn-circle.
 
 .talento-job-row {
   display: grid;
-  grid-template-columns: 1.3fr 1.4fr auto;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1.4fr) auto;
   align-items: center;
   gap: 24px;
   padding: 22px 16px;

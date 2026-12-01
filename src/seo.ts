@@ -8,6 +8,7 @@
  */
 
 export const BRAND_NAME = 'SMRIKAAM WORKFORCE'
+export const ALTERNATE_BRAND_NAME = 'SMRIKHIRE'
 export const BRAND_TAGLINE = 'BRIDGING TALENT AND OPPORTUNITY'
 export const PARENT_ORG_NAME = 'SMRIKAAM Technologies'
 export const DEFAULT_SITE_URL = 'https://smrikaam.com'
@@ -360,6 +361,7 @@ export function buildSchemaGraph(siteUrl: string, pathname = '/'): Record<string
         '@type': ['Organization', 'EmploymentAgency'],
         '@id': orgId,
         name: BRAND_NAME,
+        alternateName: ALTERNATE_BRAND_NAME,
         slogan: BRAND_TAGLINE,
         url: home,
         description: HOME_META.description,
@@ -428,6 +430,7 @@ export function buildSchemaGraph(siteUrl: string, pathname = '/'): Record<string
         '@id': `${siteUrl}/#website`,
         url: home,
         name: BRAND_NAME,
+        alternateName: ALTERNATE_BRAND_NAME,
         description: `${BRAND_NAME} — ${BRAND_TAGLINE}`,
         publisher: { '@id': orgId },
         inLanguage: 'en-IN'
