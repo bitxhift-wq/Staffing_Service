@@ -1,4 +1,4 @@
-export const TALENT_SHORTLIST_SOURCE_ID = 'src_smrikaam_workforce'
+export const TALENT_SHORTLIST_SOURCE_ID = 'src_smrikaam_workforce_d0d29a'
 export const TALENT_SHORTLIST_WORKFLOW = 'talent_enquiry'
 export const CAREERS_SOURCE_ID = 'src_talento_partner_portal_7def62'
 export const CAREERS_WORKFLOW = 'candidate_application'
