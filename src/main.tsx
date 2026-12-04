@@ -22,6 +22,12 @@ import {
   OG_IMAGE_ALT
 } from './seo'
 import { getEnquiryRegion, handleTrackedClick, trackEvent } from './analytics'
+import {
+  TALENT_SHORTLIST_SOURCE_ID,
+  buildTalentShortlistPayload,
+  getTalentShortlistEndpoint,
+  parseFrappeCrmResponse
+} from './crm'
 
 export { SEO_HEAD_START, SEO_HEAD_END, renderRobotsTxt, renderSitemapXml } from './seo'
 
@@ -2684,51 +2690,51 @@ export function App({ initialPath }: { initialPath?: string }) {
       positions: submitted.positions,
       enquiry_region: getEnquiryRegion(submitted.phone)
     }
-    const endpoint = ((import.meta.env.VITE_FORM_ENDPOINT as string | undefined) || '').trim()
+    const endpoint = getTalentShortlistEndpoint(import.meta.env)
 
-    if (endpoint) {
-      // Production delivery: POST to the configured form backend (VITE_FORM_ENDPOINT)
-      try {
-        const res = await fetch(endpoint, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-          body: JSON.stringify({ ...submitted, source: SITE_URL })
-        })
-        if (!res.ok) throw new Error(`Form endpoint responded with ${res.status}`)
-        trackEvent('generate_lead', { ...eventParams, delivery: 'form_endpoint' })
-        setFormStatus('success')
-        setFormMessage(
-          'Thank you! Your hiring requirement has been recorded. Our talent solutions team in Coimbatore will review your specifications and share pre-screened candidate profiles within 48 to 72 hours.'
-        )
-        setFormState(initialFormState)
-      } catch {
-        setFormStatus('error')
-        setFormMessage(
-          `We could not send your request just now. Please email ${BUSINESS.email} or call ${BUSINESS.telephone}.`
-        )
-      }
+    if (!endpoint) {
+      setFormStatus('error')
+      setFormMessage(
+        `Talent shortlist submission endpoint is not configured. Please try again later or contact ${BUSINESS.email}.`
+      )
       return
     }
 
-    // No form backend configured: open a pre-filled e-mail to the talent desk so the enquiry is never lost.
-    const body = [
-      `Full name: ${submitted.fullName}`,
-      `Company: ${submitted.companyName}`,
-      `Email: ${submitted.email}`,
-      `Phone: ${submitted.phone}`,
-      `Hiring model: ${submitted.hiringModel}`,
-      `Required skills: ${submitted.requiredSkills}`,
-      `Positions: ${submitted.positions}`,
-      `Details: ${submitted.details.slice(0, 800)}`
-    ].join('\n')
-    const subject = `Talent shortlist request - ${submitted.companyName}`
-    window.location.href = `mailto:${BUSINESS.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
-    trackEvent('lead_email_draft_opened', { ...eventParams, delivery: 'mailto' })
-    setFormStatus('success')
-    setFormMessage(
-      `Your email app has opened with your hiring requirement pre-filled. Please press send to deliver it to ${BUSINESS.email}. If nothing opened, email us directly or call ${BUSINESS.telephone}.`
-    )
-    setFormState(initialFormState)
+    const sourceWebsite = typeof window !== 'undefined' ? `${window.location.origin}/` : `${SITE_URL}/`
+    const pageUrl = typeof window !== 'undefined' ? window.location.href : SITE_URL
+    const payload = buildTalentShortlistPayload(submitted, { sourceWebsite, pageUrl })
+
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          'X-Booking-Source-ID': TALENT_SHORTLIST_SOURCE_ID
+        },
+        body: JSON.stringify(payload)
+      })
+      const rawBody = await res.text()
+      const result = parseFrappeCrmResponse(res.status, rawBody)
+      if (!result.ok) {
+        setFormStatus('error')
+        setFormMessage(
+          `${result.message} Please review your details and retry, or contact ${BUSINESS.email}.`
+        )
+        return
+      }
+      trackEvent('generate_lead', { ...eventParams, delivery: 'crm_booking_hub' })
+      setFormStatus('success')
+      setFormMessage(
+        'Thank you! Your hiring requirement has been recorded. Our talent solutions team in Coimbatore will review your specifications and share pre-screened candidate profiles within 48 to 72 hours.'
+      )
+      setFormState(initialFormState)
+    } catch {
+      setFormStatus('error')
+      setFormMessage(
+        `Unable to reach the CRM server right now. Please check your connection and retry, or email ${BUSINESS.email} / call ${BUSINESS.telephone}.`
+      )
+    }
   }
 
   return (

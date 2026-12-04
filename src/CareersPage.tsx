@@ -1,6 +1,11 @@
 import React, { useState, useEffect, useMemo, FormEvent } from 'react'
 import { BUSINESS, CAREERS_FAQ_ITEMS } from './seo'
 import { getEnquiryRegion, trackEvent } from './analytics'
+import {
+  buildCandidateApplicationFormData,
+  getCandidateApplicationEndpoint,
+  parseFrappeCrmResponse
+} from './crm'
 
 export interface JobListing {
   id: string
@@ -90,7 +95,7 @@ export function CareersPage() {
   const [applyOpen, setApplyOpen] = useState(false)
   const [formState, setFormState] = useState<CandidateFormState>(initialCandidateForm)
   const [resumeFile, setResumeFile] = useState<File | null>(null)
-  const [formStatus, setFormStatus] = useState<'idle' | 'submitting' | 'success' | 'fallback' | 'error'>('idle')
+  const [formStatus, setFormStatus] = useState<'idle' | 'submitting' | 'success' | 'error'>('idle')
   const [formMessage, setFormMessage] = useState('')
   const [uploadProgress, setUploadProgress] = useState(0)
   const [activeFaq, setActiveFaq] = useState<number | null>(0)
@@ -225,80 +230,71 @@ export function CareersPage() {
       return
     }
 
-    const endpoint = ((import.meta.env.VITE_CAREERS_ENDPOINT as string | undefined) || '').trim()
+    const endpoint = getCandidateApplicationEndpoint(import.meta.env)
 
-    if (endpoint) {
-      setFormStatus('submitting')
-      setFormMessage('')
-      setUploadProgress(5)
-
-      const fd = new FormData()
-      fd.append('fullName', fullName)
-      fd.append('email', email)
-      fd.append('phone', phone)
-      fd.append('currentLocation', currentLocation)
-      fd.append('preferredFunction', formState.preferredFunction)
-      fd.append('preferredIndustry', formState.preferredIndustry)
-      fd.append('experience', experience)
-      if (formState.additionalInfo.trim()) fd.append('additionalInfo', formState.additionalInfo.trim())
-      if (formState.applyingJob) fd.append('applyingJob', formState.applyingJob)
-      fd.append('resume', resumeFile)
-
-      const xhr = new XMLHttpRequest()
-      xhr.open('POST', endpoint, true)
-      xhr.upload.onprogress = (evt) => {
-        if (evt.lengthComputable) {
-          setUploadProgress(Math.min(95, Math.round((evt.loaded / evt.total) * 100)))
-        }
-      }
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          setUploadProgress(100)
-          setFormStatus('success')
-          setFormMessage('Your resume and profile have been submitted to SMRIKAAM WORKFORCE.')
-          trackEvent('career_application_submitted', {
-            enquiry_region: getEnquiryRegion(phone),
-            delivery: 'careers_endpoint'
-          })
-          setFormState(initialCandidateForm)
-          setResumeFile(null)
-        } else {
-          setFormStatus('error')
-          setFormMessage(`Submission failed (server returned ${xhr.status}). Please email ${BUSINESS.email}.`)
-        }
-      }
-      xhr.onerror = () => {
-        setFormStatus('error')
-        setFormMessage(`Network error while uploading. Please email your resume to ${BUSINESS.email}.`)
-      }
-      xhr.send(fd)
+    if (!endpoint) {
+      setFormStatus('error')
+      setFormMessage(
+        `Candidate application endpoint is not configured. Please try again later or email ${BUSINESS.email}.`
+      )
       return
     }
 
-    const body = [
-      formState.applyingJob ? `Applying For: ${formState.applyingJob}` : 'Submission Type: General Talent Pool',
-      `Full Name: ${fullName}`,
-      `Email: ${email}`,
-      `Phone: ${phone}`,
-      `Current Location: ${currentLocation}`,
-      `Preferred Job Function: ${formState.preferredFunction}`,
-      `Preferred Industry: ${formState.preferredIndustry}`,
-      `Experience: ${experience}`,
-      `Additional Information: ${formState.additionalInfo.trim().slice(0, 800)}`,
-      `Selected Resume File (please attach before sending): ${resumeFile.name}`
-    ].join('\n')
-    const subject = formState.applyingJob
-      ? `Job Application — ${formState.applyingJob} — ${fullName}`
-      : `Candidate Resume Submission — ${fullName}`
-    window.location.href = `mailto:${BUSINESS.email}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`
-    trackEvent('career_email_draft_opened', {
-      enquiry_region: getEnquiryRegion(phone),
-      delivery: 'mailto'
-    })
-    setFormStatus('fallback')
-    setFormMessage(
-      `No server-side resume storage endpoint is currently configured. Your email client has opened with your details pre-filled—please attach "${resumeFile.name}" and send it to ${BUSINESS.email}. Submitting a resume does not guarantee employment or an interview.`
+    setFormStatus('submitting')
+    setFormMessage('')
+    setUploadProgress(5)
+
+    const sourceWebsite =
+      typeof window !== 'undefined' ? `${window.location.origin}/careers` : 'https://smrikaam.com/careers'
+    const fd = buildCandidateApplicationFormData(
+      {
+        ...formState,
+        fullName,
+        email,
+        phone,
+        currentLocation,
+        experience
+      },
+      resumeFile,
+      { sourceWebsite }
     )
+
+    const xhr = new XMLHttpRequest()
+    xhr.open('POST', endpoint, true)
+    xhr.setRequestHeader('Accept', 'application/json')
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable) {
+        setUploadProgress(Math.min(95, Math.round((evt.loaded / evt.total) * 100)))
+      }
+    }
+    xhr.onload = () => {
+      const result = parseFrappeCrmResponse(xhr.status, xhr.responseText)
+      if (result.ok) {
+        setUploadProgress(100)
+        setFormStatus('success')
+        setFormMessage('Your resume and profile have been submitted to SMRIKAAM WORKFORCE.')
+        trackEvent('career_application_submitted', {
+          enquiry_region: getEnquiryRegion(phone),
+          delivery: 'crm_booking_hub'
+        })
+        setFormState(initialCandidateForm)
+        setResumeFile(null)
+      } else {
+        setUploadProgress(0)
+        setFormStatus('error')
+        setFormMessage(
+          `${result.message} Please review your details and retry, or email ${BUSINESS.email}.`
+        )
+      }
+    }
+    xhr.onerror = () => {
+      setUploadProgress(0)
+      setFormStatus('error')
+      setFormMessage(
+        `Network error while uploading your application. Please check your connection and retry, or email ${BUSINESS.email}.`
+      )
+    }
+    xhr.send(fd)
   }
 
   return (
