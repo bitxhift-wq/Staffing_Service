@@ -48,7 +48,7 @@ adminMediaRouter.get('/', requireAuth, requirePermission('media.read'), async (_
       ORDER BY created_at DESC
       `
     )
-    res.json({ media: result.rows })
+    res.json({ media: result.rows, assets: result.rows })
   } catch (err) {
     next(err)
   }

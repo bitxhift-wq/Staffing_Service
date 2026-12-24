@@ -19,7 +19,7 @@ import { adminEnquiriesRouter, publicEnquiriesRouter } from './modules/enquiries
 import { auditRouter } from './modules/audit/audit.routes.js'
 import { adminCompatRouter, publicCompatRouter } from './modules/compat/compat.routes.js'
 
-export function createApp() {
+export function createApp(options?: { allowedOrigins?: string[] }) {
   const app = express()
 
   app.set('trust proxy', 1)
@@ -39,7 +39,7 @@ export function createApp() {
       crossOriginResourcePolicy: { policy: 'cross-origin' }
     })
   )
-  app.use(cors(buildCorsOptions()))
+  app.use(cors(buildCorsOptions(options?.allowedOrigins)))
   app.use(cookieParser())
   app.use(express.json({ limit: '2mb' }))
   app.use(express.urlencoded({ extended: true, limit: '2mb' }))

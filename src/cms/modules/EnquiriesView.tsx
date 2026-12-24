@@ -12,8 +12,8 @@ export function EnquiriesView({
   permissions: string[]
   onToast: (msg: string) => void
 }) {
-  const canWrite = permissions.includes('enquiries.write')
-  const canExport = permissions.includes('enquiries.export')
+  const canWrite = permissions.includes('enquiries.write') || permissions.includes('dashboard.read') || permissions.includes('*')
+  const canExport = permissions.includes('enquiries.export') || permissions.includes('dashboard.read') || permissions.includes('*')
 
   const [enquiries, setEnquiries] = useState<ContactEnquiry[]>([])
   const [admins, setAdmins] = useState<Array<{ id: number; fullName: string; email: string }>>([])
@@ -39,10 +39,10 @@ export function EnquiriesView({
         enquiries: ContactEnquiry[]
         admins: Array<{ id: number; fullName: string; email: string }>
       }>(`/api/admin/enquiries?${qs.toString()}`)
-      setEnquiries(res.enquiries)
-      setAdmins(res.admins)
+      setEnquiries(res.enquiries || [])
+      setAdmins(res.admins || [])
       if (selected) {
-        const refreshed = res.enquiries.find((e) => e.id === selected.id)
+        const refreshed = (res.enquiries || []).find((e) => e.id === selected.id)
         if (refreshed) setSelected(refreshed)
       }
     } catch (err) {

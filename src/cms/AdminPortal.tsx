@@ -31,7 +31,7 @@ const SIDEBAR_ITEMS: NavDef[] = [
     label: 'Dashboard',
     group: 'Overview',
     subtitle: 'Executive snapshot across website content, recruitment mandates, and enquiries.',
-    requiredPerm: 'dashboard.view'
+    requiredPerm: 'dashboard.read'
   },
   {
     id: 'jobs',
@@ -52,14 +52,14 @@ const SIDEBAR_ITEMS: NavDef[] = [
     label: 'Website Management',
     group: 'Website & Content',
     subtitle: 'Manage system and custom website pages, publication states, and metadata.',
-    requiredPerm: 'pages.read'
+    requiredPerm: 'cms.read'
   },
   {
     id: 'page-builder',
     label: 'Page Builder',
     group: 'Website & Content',
     subtitle: 'Compose and reorder structured content sections for public pages.',
-    requiredPerm: 'pages.read'
+    requiredPerm: 'cms.read'
   },
   {
     id: 'services',

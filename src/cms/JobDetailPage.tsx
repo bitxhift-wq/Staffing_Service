@@ -25,7 +25,9 @@ interface PublicJobDetail {
   salaryCurrency: string
   skills: string[]
   qualifications: string
-  responsibilities: string
+  responsibilities: string | string[]
+  workMode?: string
+  shift?: string
   openingsCount: number
   deadline: string | null
   isFeatured: boolean
@@ -39,7 +41,10 @@ const MAX_RESUME_BYTES = 4 * 1024 * 1024
 const ALLOWED_RESUME_EXT = /\.(pdf|doc|docx)$/i
 
 function detectMetadataValue(job: PublicJobDetail, kind: 'workMode' | 'shift'): string | null {
-  const hay = `${job.descriptionHtml} ${job.summary} ${job.qualifications} ${job.skills.join(' ')}`
+  if (kind === 'workMode' && job.workMode) return job.workMode
+  if (kind === 'shift' && job.shift) return job.shift
+  const skillsList = Array.isArray(job.skills) ? job.skills : []
+  const hay = `${job.descriptionHtml || ''} ${job.summary || ''} ${job.qualifications || ''} ${skillsList.join(' ')}`
   if (kind === 'workMode') {
     if (/work\s*from\s*office|\bwfo\b|\bon-?site\b/i.test(hay)) return 'Work from Office'
     if (/\bhybrid\b/i.test(hay)) return 'Hybrid'
@@ -332,16 +337,22 @@ export function JobDetailPage() {
               </section>
             )}
 
-            {job.responsibilities && (
-              <section className="sw-job-section">
-                <h2 className="sw-job-section-title">Key Responsibilities</h2>
-                <ul className="sw-job-list">
-                  {job.responsibilities.split('\n').filter(Boolean).map((line, i) => (
-                    <li key={i}>{line}</li>
-                  ))}
-                </ul>
-              </section>
-            )}
+            {(() => {
+              const respLines = Array.isArray(job.responsibilities)
+                ? job.responsibilities.map((s) => String(s).trim()).filter(Boolean)
+                : String(job.responsibilities || '').split('\n').map((s) => s.trim()).filter(Boolean)
+              if (respLines.length === 0) return null
+              return (
+                <section className="sw-job-section">
+                  <h2 className="sw-job-section-title">Key Responsibilities</h2>
+                  <ul className="sw-job-list">
+                    {respLines.map((line, i) => (
+                      <li key={i}>{line.replace(/^[-•*]\s*/, '')}</li>
+                    ))}
+                  </ul>
+                </section>
+              )
+            })()}
 
             {job.skills.length > 0 && (
               <section className="sw-job-section">

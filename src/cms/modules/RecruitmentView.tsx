@@ -3,7 +3,7 @@ import { apiRequest } from '../api'
 import { apiUrl } from '../apiUrl'
 
 export interface RecruitmentJob {
-  id: number
+  id: string | number
   jobRefId: string
   title: string
   slug: string
@@ -11,13 +11,15 @@ export interface RecruitmentJob {
   descriptionHtml: string
   clientName: string
   isClientConfidential: boolean
-  categoryId: number | null
+  categoryId: string | number | null
   categoryName: string | null
   industry: string
   jobFunction: string
   location: string
   country: string
   employmentType: string
+  workMode?: string
+  shift?: string
   experienceMin: number
   experienceMax: number
   experienceLabel: string
@@ -26,11 +28,11 @@ export interface RecruitmentJob {
   salaryCurrency: string
   skills: string[]
   qualifications: string
-  responsibilities: string
+  responsibilities: string | string[]
   openingsCount: number
   deadline: string | null
   isFeatured: boolean
-  assignedTo: number | null
+  assignedTo: string | number | null
   assignedToName: string | null
   seoTitle: string
   seoDescription: string
@@ -60,9 +62,9 @@ export interface RecruitmentDashboard {
 }
 
 export interface CandidateApplication {
-  id: number
+  id: string | number
   applicationRef: string
-  jobId: number | null
+  jobId: string | number | null
   jobRefId: string | null
   jobTitle: string
   fullName: string
@@ -81,8 +83,12 @@ export interface CandidateApplication {
   resumePublicId: string | null
   resumeName: string | null
   resumeSize: number
+  hasCrmResume?: boolean
+  crmSyncStatus?: string
+  crmReferenceId?: string
+  crmSyncError?: string
   status: string
-  assignedTo: number | null
+  assignedTo: string | number | null
   assignedToName: string | null
   internalNotes: string
   notesHistory: Array<{ author: string; text: string; createdAt: string }>
@@ -91,7 +97,7 @@ export interface CandidateApplication {
 }
 
 interface AdminLite {
-  id: number
+  id: string | number
   fullName: string
   email: string
 }
@@ -148,8 +154,10 @@ function emptyJobDraft() {
     location: 'Coimbatore',
     country: 'India',
     employmentType: 'Full-time',
-    experienceMin: 2,
-    experienceMax: 5,
+    workMode: '',
+    shift: '',
+    experienceMin: 0,
+    experienceMax: 0,
     salaryMin: '' as string | number,
     salaryMax: '' as string | number,
     salaryCurrency: 'INR',
@@ -191,7 +199,7 @@ export function JobsManagementView({
   const [typeFilter, setTypeFilter] = useState('')
 
   const [modalOpen, setModalOpen] = useState(false)
-  const [editingId, setEditingId] = useState<number | null>(null)
+  const [editingId, setEditingId] = useState<string | number | null>(null)
   const [formTab, setFormTab] = useState<'core' | 'details' | 'seo'>('core')
   const [draft, setDraft] = useState(emptyJobDraft())
   const [saving, setSaving] = useState(false)
@@ -240,32 +248,38 @@ export function JobsManagementView({
 
   const openEditModal = (job: RecruitmentJob) => {
     setEditingId(job.id)
+    const normalizedSkills = Array.isArray(job.skills) ? job.skills.join(', ') : String(job.skills || '')
+    const normalizedResp = Array.isArray(job.responsibilities)
+      ? job.responsibilities.join('\n')
+      : String(job.responsibilities || '')
     setDraft({
-      title: job.title,
-      jobRefId: job.jobRefId,
-      summary: job.summary,
-      descriptionHtml: job.descriptionHtml,
-      clientName: job.clientName,
-      isClientConfidential: job.isClientConfidential,
-      industry: job.industry,
-      jobFunction: job.jobFunction,
-      location: job.location,
-      country: job.country,
-      employmentType: job.employmentType,
-      experienceMin: job.experienceMin,
-      experienceMax: job.experienceMax,
+      title: job.title || '',
+      jobRefId: job.jobRefId || '',
+      summary: job.summary || '',
+      descriptionHtml: job.descriptionHtml || '',
+      clientName: job.clientName || '',
+      isClientConfidential: job.isClientConfidential ?? true,
+      industry: job.industry || '',
+      jobFunction: job.jobFunction || '',
+      location: job.location || '',
+      country: job.country || 'India',
+      employmentType: job.employmentType || 'Full-time',
+      workMode: job.workMode || '',
+      shift: job.shift || '',
+      experienceMin: Number(job.experienceMin) || 0,
+      experienceMax: Number(job.experienceMax) || 0,
       salaryMin: job.salaryMin ?? '',
       salaryMax: job.salaryMax ?? '',
       salaryCurrency: job.salaryCurrency || 'INR',
-      skills: job.skills.join(', '),
-      qualifications: job.qualifications,
-      responsibilities: job.responsibilities,
-      openingsCount: job.openingsCount,
-      deadline: job.deadline ? job.deadline.slice(0, 10) : '',
-      isFeatured: job.isFeatured,
-      seoTitle: job.seoTitle,
-      seoDescription: job.seoDescription,
-      status: job.status
+      skills: normalizedSkills,
+      qualifications: job.qualifications || '',
+      responsibilities: normalizedResp,
+      openingsCount: Math.max(1, Number(job.openingsCount) || 1),
+      deadline: job.deadline ? String(job.deadline).slice(0, 10) : '',
+      isFeatured: Boolean(job.isFeatured),
+      seoTitle: job.seoTitle || '',
+      seoDescription: job.seoDescription || '',
+      status: job.status || 'draft'
     })
     setFormTab('core')
     setFormError('')
@@ -275,24 +289,52 @@ export function JobsManagementView({
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!draft.title.trim()) {
+      setFormTab('core')
       setFormError('Position title is required.')
       return
     }
+    const expMin = Math.max(0, Number(draft.experienceMin) || 0)
+    const expMax = Math.max(0, Number(draft.experienceMax) || 0)
+    if (expMax > 0 && expMax < expMin) {
+      setFormTab('core')
+      setFormError('Maximum experience cannot be less than minimum experience.')
+      return
+    }
+    const salMin = draft.salaryMin === '' ? null : Number(draft.salaryMin)
+    const salMax = draft.salaryMax === '' ? null : Number(draft.salaryMax)
+    if (salMin !== null && salMax !== null && salMax < salMin) {
+      setFormTab('seo')
+      setFormError('Maximum salary cannot be less than minimum salary.')
+      return
+    }
+
     setSaving(true)
     setFormError('')
     try {
+      const skillsArray = draft.skills
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+      const responsibilitiesArray = draft.responsibilities
+        .split(/\r?\n/)
+        .map((line) => line.replace(/^[-•*]\s*/, '').trim())
+        .filter(Boolean)
+
       const payload = {
         ...draft,
-        experienceMin: Number(draft.experienceMin) || 0,
-        experienceMax: Number(draft.experienceMax) || 0,
+        title: draft.title.trim(),
+        department: draft.jobFunction.trim(),
+        description: draft.summary.trim(),
+        experienceMin: expMin,
+        experienceMax: expMax,
         openingsCount: Math.max(1, Number(draft.openingsCount) || 1),
-        salaryMin: draft.salaryMin === '' ? null : Number(draft.salaryMin),
-        salaryMax: draft.salaryMax === '' ? null : Number(draft.salaryMax),
-        skills: draft.skills
-          .split(',')
-          .map((s) => s.trim())
-          .filter(Boolean),
-        deadline: draft.deadline || null
+        salaryMin: salMin,
+        salaryMax: salMax,
+        skills: skillsArray,
+        requirements: skillsArray,
+        responsibilities: responsibilitiesArray,
+        deadline: draft.deadline || null,
+        applicationDeadline: draft.deadline || null
       }
 
       if (editingId) {
@@ -718,6 +760,29 @@ export function JobsManagementView({
                         onChange={(e) => setDraft({ ...draft, deadline: e.target.value })}
                       />
                     </div>
+                    <div className="cms-field">
+                      <label>Work Mode</label>
+                      <select
+                        className="cms-select"
+                        value={draft.workMode}
+                        onChange={(e) => setDraft({ ...draft, workMode: e.target.value })}
+                      >
+                        <option value="">Not specified</option>
+                        <option value="Work from Office">Work from Office</option>
+                        <option value="Hybrid">Hybrid</option>
+                        <option value="Remote">Remote</option>
+                      </select>
+                    </div>
+                    <div className="cms-field">
+                      <label>Shift Timing</label>
+                      <input
+                        type="text"
+                        className="cms-input"
+                        placeholder="e.g. Day Shift, US & UK, Rotational"
+                        value={draft.shift}
+                        onChange={(e) => setDraft({ ...draft, shift: e.target.value })}
+                      />
+                    </div>
                   </div>
                 )}
 
@@ -922,8 +987,8 @@ export function CandidateApplicationsView({
   }, [loadData])
 
   const updateApplication = async (
-    id: number,
-    patch: { status?: string; assignedTo?: number | null; appendNote?: string }
+    id: string | number,
+    patch: { status?: string; assignedTo?: string | number | null; appendNote?: string }
   ) => {
     setUpdating(true)
     try {
@@ -944,7 +1009,24 @@ export function CandidateApplicationsView({
     }
   }
 
-  const countBy = (st: string) => applications.filter((a) => a.status === st).length
+  const retryCrmSync = async (id: string | number) => {
+    setUpdating(true)
+    try {
+      const res = await apiRequest<{ ok: boolean; skipped?: boolean; crmSyncStatus?: string; message?: string }>(
+        `/api/admin/applications/${id}/crm-sync`,
+        { method: 'POST' }
+      )
+      onToast(res.skipped ? 'Already synced to Frappe CRM.' : res.ok ? 'Synced to Frappe CRM.' : res.message || 'CRM sync failed.')
+      await loadData()
+    } catch (err) {
+      onToast((err as Error).message)
+    } finally {
+      setUpdating(false)
+    }
+  }
+
+  const countBy = (st: string) =>
+    applications.filter((a) => (a.status || '').toLowerCase() === st.toLowerCase()).length
 
   return (
     <div>
@@ -1097,12 +1179,32 @@ export function CandidateApplicationsView({
                     <td>
                       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 6 }}>
                         {app.resumePublicId && (
-                          <a
-                            href={apiUrl(`/api/admin/resumes/${app.resumePublicId}/download`)}
-                            className="cms-btn cms-btn-ghost cms-btn-sm"
+                          <>
+                            <a
+                              href={apiUrl(`/api/admin/resumes/${app.resumePublicId}/download?inline=1`)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="cms-btn cms-btn-ghost cms-btn-sm"
+                            >
+                              View
+                            </a>
+                            <a
+                              href={apiUrl(`/api/admin/resumes/${app.resumePublicId}/download`)}
+                              className="cms-btn cms-btn-ghost cms-btn-sm"
+                            >
+                              Download
+                            </a>
+                          </>
+                        )}
+                        {canWrite && app.crmSyncStatus === 'failed' && (
+                          <button
+                            type="button"
+                            className="cms-btn cms-btn-secondary cms-btn-sm"
+                            disabled={updating}
+                            onClick={() => void retryCrmSync(app.id)}
                           >
-                            Resume
-                          </a>
+                            Retry CRM
+                          </button>
                         )}
                         <button type="button" className="cms-btn cms-btn-secondary cms-btn-sm" onClick={() => setSelected(app)}>
                           Review
@@ -1190,7 +1292,7 @@ export function CandidateApplicationsView({
                       disabled={updating}
                       onChange={(e) =>
                         void updateApplication(selected.id, {
-                          assignedTo: e.target.value ? Number(e.target.value) : null
+                          assignedTo: e.target.value || null
                         })
                       }
                     >

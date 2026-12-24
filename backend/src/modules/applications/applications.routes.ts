@@ -57,9 +57,43 @@ export const SubmitApplicationSchema = z
     coverNote: (coverNote || coverLetter || '').trim()
   }))
 
+const normalizeAppStatusInput = (v: unknown) => {
+  if (typeof v !== 'string') return v
+  const low = v.trim().toLowerCase()
+  if (low === 'selected') return 'offered'
+  return low
+}
+
+const formatAppStatusLabel = (status: string): string => {
+  switch ((status || '').toLowerCase()) {
+    case 'new':
+      return 'New'
+    case 'screening':
+      return 'Screening'
+    case 'shortlisted':
+      return 'Shortlisted'
+    case 'interview':
+      return 'Interview'
+    case 'offered':
+      return 'Selected'
+    case 'rejected':
+      return 'Rejected'
+    case 'withdrawn':
+      return 'Withdrawn'
+    default:
+      return status
+  }
+}
+
 const UpdateApplicationStatusSchema = z.object({
-  status: z.enum(['new', 'screening', 'shortlisted', 'interview', 'offered', 'rejected', 'withdrawn']),
-  internalNotes: z.string().max(4000).optional()
+  status: z
+    .preprocess(
+      normalizeAppStatusInput,
+      z.enum(['new', 'screening', 'shortlisted', 'interview', 'offered', 'rejected', 'withdrawn'])
+    )
+    .optional(),
+  internalNotes: z.string().max(4000).optional(),
+  appendNote: z.string().trim().max(2000).optional()
 })
 
 // POST /api/public/applications
@@ -291,63 +325,110 @@ adminApplicationsRouter.get('/export', requireAuth, requirePermission('applicati
 // GET /api/admin/applications
 adminApplicationsRouter.get('/', requireAuth, requirePermission('applications.read'), async (req, res, next) => {
   try {
-    const status = typeof req.query.status === 'string' && req.query.status.trim() ? req.query.status.trim() : ''
+    const rawStatus = typeof req.query.status === 'string' ? req.query.status.trim() : ''
+    const status = rawStatus ? String(normalizeAppStatusInput(rawStatus)) : ''
     const jobId = typeof req.query.jobId === 'string' && req.query.jobId.trim() ? req.query.jobId.trim() : ''
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
     const conditions: string[] = []
     const values: unknown[] = []
 
-    if (status) {
+    if (status && ['new', 'screening', 'shortlisted', 'interview', 'offered', 'rejected', 'withdrawn'].includes(status)) {
       values.push(status)
       conditions.push(`a.status = $${values.length}`)
     }
-    if (jobId) {
+    if (jobId === 'general') {
+      conditions.push('a.job_id IS NULL')
+    } else if (jobId) {
       values.push(jobId)
       conditions.push(`a.job_id = $${values.length}`)
     }
+    if (q) {
+      values.push(`%${q}%`)
+      conditions.push(
+        `(c.full_name ILIKE $${values.length} OR c.email ILIKE $${values.length} OR a.id::text ILIKE $${values.length} OR COALESCE(j.title, '') ILIKE $${values.length})`
+      )
+    }
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : ''
 
-    const result = await query(
-      `
-      SELECT
-        a.id,
-        a.status,
-        a.experience,
-        a.current_location AS "currentLocation",
-        a.preferred_function AS "preferredFunction",
-        a.preferred_industry AS "preferredIndustry",
-        a.current_employer AS "currentEmployer",
-        a.current_ctc AS "currentCtc",
-        a.expected_ctc AS "expectedCtc",
-        a.notice_period AS "noticePeriod",
-        a.consent_privacy AS "consentPrivacy",
-        a.crm_sync_status AS "crmSyncStatus",
-        a.crm_reference_id AS "crmReferenceId",
-        a.crm_sync_error AS "crmSyncError",
-        a.crm_synced_at AS "crmSyncedAt",
-        a.crm_retry_count AS "crmRetryCount",
-        a.created_at AS "submittedAt",
-        a.updated_at AS "updatedAt",
-        j.id AS "jobId",
-        j.title AS "jobTitle",
-        j.slug AS "jobSlug",
-        c.id AS "candidateId",
-        c.full_name AS "candidateName",
-        c.email AS "candidateEmail",
-        c.phone AS "candidatePhone",
-        r.id AS "resumeId",
-        r.original_filename AS "resumeFilename",
-        r.frappe_file_url AS "frappeFileUrl"
-      FROM applications a
-      JOIN candidates c ON c.id = a.candidate_id
-      LEFT JOIN jobs j ON j.id = a.job_id
-      LEFT JOIN resumes r ON r.id = a.resume_id
-      ${where}
-      ORDER BY a.created_at DESC
-      `,
-      values
-    )
+    const [result, jobsRes, adminsRes] = await Promise.all([
+      query(
+        `
+        SELECT
+          a.id,
+          UPPER(SUBSTRING(a.id::text FROM 1 FOR 8)) AS "applicationRef",
+          a.status,
+          a.experience,
+          a.experience AS "totalExperience",
+          a.cover_note AS "coverLetter",
+          a.internal_notes AS "internalNotes",
+          a.current_location AS "currentLocation",
+          a.preferred_function AS "preferredFunction",
+          a.preferred_industry AS "preferredIndustry",
+          a.current_employer AS "currentEmployer",
+          a.current_ctc AS "currentCtc",
+          a.expected_ctc AS "expectedCtc",
+          a.notice_period AS "noticePeriod",
+          a.consent_privacy AS "consentPrivacy",
+          a.crm_sync_status AS "crmSyncStatus",
+          a.crm_reference_id AS "crmReferenceId",
+          a.crm_sync_error AS "crmSyncError",
+          a.crm_synced_at AS "crmSyncedAt",
+          a.crm_retry_count AS "crmRetryCount",
+          a.created_at AS "submittedAt",
+          a.created_at AS "createdAt",
+          a.updated_at AS "updatedAt",
+          j.id AS "jobId",
+          UPPER(SUBSTRING(j.id::text FROM 1 FOR 8)) AS "jobRefId",
+          COALESCE(j.title, 'General Resume Pool') AS "jobTitle",
+          j.slug AS "jobSlug",
+          c.id AS "candidateId",
+          c.full_name AS "candidateName",
+          c.full_name AS "fullName",
+          c.email AS "candidateEmail",
+          c.email AS "email",
+          c.phone AS "candidatePhone",
+          c.phone AS "phone",
+          c.linkedin_url AS "linkedinUrl",
+          r.id AS "resumeId",
+          r.id AS "resumePublicId",
+          r.original_filename AS "resumeFilename",
+          r.original_filename AS "resumeName",
+          COALESCE(r.size_bytes, 0) AS "resumeSize",
+          (COALESCE(r.frappe_file_url, '') <> '') AS "hasCrmResume"
+        FROM applications a
+        JOIN candidates c ON c.id = a.candidate_id
+        LEFT JOIN jobs j ON j.id = a.job_id
+        LEFT JOIN resumes r ON r.id = a.resume_id
+        ${where}
+        ORDER BY a.created_at DESC
+        `,
+        values
+      ),
+      query(`
+        SELECT id, UPPER(SUBSTRING(id::text FROM 1 FOR 8)) AS job_ref_id, title
+        FROM jobs WHERE deleted_at IS NULL ORDER BY created_at DESC LIMIT 200
+      `),
+      query('SELECT id, full_name AS "fullName", email FROM admin_users WHERE is_active = TRUE ORDER BY full_name ASC')
+    ])
 
-    res.json({ applications: result.rows })
+    const applications = result.rows.map((row) => ({
+      ...row,
+      status: formatAppStatusLabel(String(row.status)),
+      assignedTo: null,
+      assignedToName: null,
+      notesHistory: row.internalNotes
+        ? String(row.internalNotes)
+            .split(/\n---\n/)
+            .filter(Boolean)
+            .map((entry) => ({
+              author: 'Admin',
+              text: entry,
+              createdAt: row.updatedAt instanceof Date ? row.updatedAt.toISOString() : String(row.updatedAt || '')
+            }))
+        : []
+    }))
+
+    res.json({ applications, jobs: jobsRes.rows, admins: adminsRes.rows, total: applications.length })
   } catch (err) {
     next(err)
   }
@@ -392,7 +473,7 @@ adminApplicationsRouter.get('/:id', requireAuth, requirePermission('applications
         r.original_filename AS "resumeFilename",
         r.mime_type AS "resumeMimeType",
         r.size_bytes AS "resumeSizeBytes",
-        r.frappe_file_url AS "frappeFileUrl"
+        (COALESCE(r.frappe_file_url, '') <> '') AS "hasCrmResume"
       FROM applications a
       JOIN candidates c ON c.id = a.candidate_id
       LEFT JOIN jobs j ON j.id = a.job_id
@@ -415,12 +496,33 @@ const handleUpdateApplicationStatus: import('express').RequestHandler = async (r
     const input = UpdateApplicationStatusSchema.parse(req.body)
     const appId = req.params.id
 
-    const sets = ['status = $1']
-    const values: unknown[] = [input.status]
+    const sets: string[] = []
+    const values: unknown[] = []
+    if (input.status !== undefined) {
+      values.push(input.status)
+      sets.push(`status = $${values.length}`)
+    }
     if (input.internalNotes !== undefined) {
       values.push(input.internalNotes)
       sets.push(`internal_notes = $${values.length}`)
+    } else if (input.appendNote) {
+      const noteLine = `[${req.admin!.fullName} · ${new Date().toISOString().slice(0, 16).replace('T', ' ')}] ${input.appendNote}`
+      values.push(noteLine)
+      sets.push(`internal_notes = CASE WHEN internal_notes = '' THEN $${values.length} ELSE internal_notes || E'\\n---\\n' || $${values.length} END`)
     }
+
+    if (sets.length === 0) {
+      const existing = await query(
+        'SELECT id, status, internal_notes AS "internalNotes", updated_at AS "updatedAt" FROM applications WHERE id = $1',
+        [appId]
+      )
+      if (existing.rows.length === 0) throw notFound('Application not found.')
+      res.json({
+        application: { ...existing.rows[0], status: formatAppStatusLabel(String(existing.rows[0].status)) }
+      })
+      return
+    }
+
     values.push(appId)
 
     const result = await query(
@@ -440,11 +542,13 @@ const handleUpdateApplicationStatus: import('express').RequestHandler = async (r
       action: 'applications.status_change',
       resourceType: 'application',
       resourceId: appId,
-      details: { status: input.status },
+      details: { status: input.status, noteAdded: Boolean(input.appendNote) },
       ipAddress: req.ip || ''
     })
 
-    res.json({ application: result.rows[0] })
+    res.json({
+      application: { ...result.rows[0], status: formatAppStatusLabel(String(result.rows[0].status)) }
+    })
   } catch (err) {
     next(err)
   }
@@ -467,6 +571,9 @@ adminApplicationsRouter.post(
         crm_reference_id: string
         experience: string
         cover_note: string
+        current_location: string
+        preferred_function: string
+        preferred_industry: string
         full_name: string
         email: string
         phone: string
@@ -480,6 +587,7 @@ adminApplicationsRouter.post(
         `
         SELECT
           a.id, a.crm_sync_status, a.crm_reference_id, a.experience, a.cover_note,
+          a.current_location, a.preferred_function, a.preferred_industry,
           c.full_name, c.email, c.phone, c.location,
           j.title AS job_title,
           r.id AS resume_id, r.storage_key, r.original_filename, r.mime_type
@@ -525,7 +633,9 @@ adminApplicationsRouter.post(
           fullName: row.full_name,
           email: row.email,
           phone: row.phone,
-          currentLocation: row.location,
+          currentLocation: row.current_location || row.location,
+          preferredFunction: row.preferred_function || '',
+          preferredIndustry: row.preferred_industry || '',
           experience: row.experience,
           applyingJob: row.job_title || '',
           additionalInfo: row.cover_note
