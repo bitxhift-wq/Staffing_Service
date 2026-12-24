@@ -153,6 +153,35 @@ publicApplicationsRouter.post('/', publicWriteRateLimiter, upload.single('resume
   }
 })
 
+// GET /api/admin/applications/export (authenticated CSV export)
+adminApplicationsRouter.get('/export', requireAuth, requirePermission('applications.read'), async (_req, res, next) => {
+  try {
+    const result = await query(
+      `
+      SELECT a.id, a.status, a.experience, a.created_at,
+             j.title AS job_title, c.full_name, c.email, c.phone
+      FROM applications a
+      JOIN candidates c ON c.id = a.candidate_id
+      LEFT JOIN jobs j ON j.id = a.job_id
+      ORDER BY a.created_at DESC
+      `
+    )
+    const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
+    const lines = [
+      'Application ID,Status,Job Title,Candidate Name,Email,Phone,Experience,Submitted At',
+      ...result.rows.map((r) =>
+        [r.id, r.status, r.job_title, r.full_name, r.email, r.phone, r.experience, r.created_at].map(esc).join(',')
+      )
+    ]
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
+    res.setHeader('Content-Disposition', 'attachment; filename="smrikaam-applications-export.csv"')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.send(lines.join('\n'))
+  } catch (err) {
+    next(err)
+  }
+})
+
 // GET /api/admin/applications
 adminApplicationsRouter.get('/', requireAuth, requirePermission('applications.read'), async (req, res, next) => {
   try {
@@ -246,49 +275,46 @@ adminApplicationsRouter.get('/:id', requireAuth, requirePermission('applications
   }
 })
 
-// PATCH /api/admin/applications/:id/status
-adminApplicationsRouter.patch(
-  '/:id/status',
-  requireAuth,
-  requireCsrf,
-  requirePermission('applications.write'),
-  async (req, res, next) => {
-    try {
-      const input = UpdateApplicationStatusSchema.parse(req.body)
-      const appId = req.params.id
+// PATCH /api/admin/applications/:id/status & PUT /api/admin/applications/:id
+const handleUpdateApplicationStatus: import('express').RequestHandler = async (req, res, next) => {
+  try {
+    const input = UpdateApplicationStatusSchema.parse(req.body)
+    const appId = req.params.id
 
-      const sets = ['status = $1']
-      const values: unknown[] = [input.status]
-      if (input.internalNotes !== undefined) {
-        values.push(input.internalNotes)
-        sets.push(`internal_notes = $${values.length}`)
-      }
-      values.push(appId)
-
-      const result = await query(
-        `
-        UPDATE applications
-        SET ${sets.join(', ')}
-        WHERE id = $${values.length}
-        RETURNING id, status, internal_notes AS "internalNotes", updated_at AS "updatedAt"
-        `,
-        values
-      )
-      if (result.rows.length === 0) throw notFound('Application not found.')
-
-      await recordAuditLog({
-        actorId: req.admin!.id,
-        actorEmail: req.admin!.email,
-        action: 'applications.status_change',
-        resourceType: 'application',
-        resourceId: appId,
-        details: { status: input.status },
-        ipAddress: req.ip || ''
-      })
-
-      res.json({ application: result.rows[0] })
-    } catch (err) {
-      next(err)
+    const sets = ['status = $1']
+    const values: unknown[] = [input.status]
+    if (input.internalNotes !== undefined) {
+      values.push(input.internalNotes)
+      sets.push(`internal_notes = $${values.length}`)
     }
+    values.push(appId)
+
+    const result = await query(
+      `
+      UPDATE applications
+      SET ${sets.join(', ')}
+      WHERE id = $${values.length}
+      RETURNING id, status, internal_notes AS "internalNotes", updated_at AS "updatedAt"
+      `,
+      values
+    )
+    if (result.rows.length === 0) throw notFound('Application not found.')
+
+    await recordAuditLog({
+      actorId: req.admin!.id,
+      actorEmail: req.admin!.email,
+      action: 'applications.status_change',
+      resourceType: 'application',
+      resourceId: appId,
+      details: { status: input.status },
+      ipAddress: req.ip || ''
+    })
+
+    res.json({ application: result.rows[0] })
+  } catch (err) {
+    next(err)
   }
-)
+}
+
+adminApplicationsRouter.patch('/:id/status', requireAuth, requireCsrf, requirePermission('applications.write'), handleUpdateApplicationStatus)
+adminApplicationsRouter.put('/:id', requireAuth, requireCsrf, requirePermission('applications.write'), handleUpdateApplicationStatus)

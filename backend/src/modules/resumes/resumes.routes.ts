@@ -9,6 +9,37 @@ import { recordAuditLog } from '../audit/audit.service.js'
 
 export const adminResumesRouter = Router()
 
+// GET /api/admin/resumes (authenticated metadata listing — never exposes public URLs)
+adminResumesRouter.get('/', requireAuth, requirePermission('resumes.download'), async (req, res, next) => {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim() : ''
+    const values: unknown[] = []
+    const where = q ? (values.push(`%${q}%`), 'WHERE r.original_filename ILIKE $1 OR c.full_name ILIKE $1 OR c.email ILIKE $1') : ''
+    const result = await query(
+      `
+      SELECT
+        r.id,
+        r.id AS "public_id",
+        r.original_filename,
+        r.mime_type,
+        r.size_bytes,
+        r.created_at,
+        c.full_name AS "candidateName",
+        c.email AS "candidateEmail"
+      FROM resumes r
+      LEFT JOIN candidates c ON c.id = r.candidate_id
+      ${where}
+      ORDER BY r.created_at DESC
+      LIMIT 100
+      `,
+      values
+    )
+    res.json({ resumes: result.rows })
+  } catch (err) {
+    next(err)
+  }
+})
+
 // GET /api/admin/resumes/:id/download (authenticated + RBAC-checked private download)
 adminResumesRouter.get(
   '/:id/download',

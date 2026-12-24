@@ -7,7 +7,7 @@ export function UsersView({
   permissions,
   onToast
 }: {
-  currentUserId: number
+  currentUserId: number | string
   permissions: string[]
   onToast: (msg: string) => void
 }) {
@@ -22,7 +22,7 @@ export function UsersView({
     fullName: '',
     email: '',
     password: '',
-    roleId: 0,
+    roleId: '' as number | string,
     jobTitle: '',
     isActive: true
   })

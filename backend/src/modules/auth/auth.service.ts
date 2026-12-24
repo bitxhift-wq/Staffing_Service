@@ -85,9 +85,9 @@ export async function loginAdmin(params: {
 
     await client.query('UPDATE admin_users SET last_login_at = NOW() WHERE id = $1', [user.id])
 
-    const rolesRes = await client.query<{ slug: string }>(
+    const rolesRes = await client.query<{ slug: string; name: string }>(
       `
-      SELECT r.slug
+      SELECT r.slug, r.name
       FROM admin_user_roles aur
       JOIN roles r ON r.id = aur.role_id
       WHERE aur.user_id = $1
@@ -110,6 +110,7 @@ export async function loginAdmin(params: {
 
     return {
       roles: rolesRes.rows.map((r) => r.slug),
+      roleName: rolesRes.rows[0]?.name || '',
       permissions: permsRes.rows.map((p) => p.code)
     }
   })
@@ -131,7 +132,10 @@ export async function loginAdmin(params: {
       fullName: user.full_name,
       email: user.email,
       jobTitle: user.job_title,
+      avatarUrl: '',
       isActive: user.is_active,
+      roleSlug: result.roles[0] || '',
+      roleName: result.roleName || result.roles[0] || '',
       roles: result.roles,
       permissions: result.permissions
     }

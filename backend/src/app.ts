@@ -16,6 +16,7 @@ import { adminResumesRouter } from './modules/resumes/resumes.routes.js'
 import { adminCmsRouter, publicCmsRouter } from './modules/cms/cms.routes.js'
 import { adminMediaRouter, publicMediaRouter } from './modules/media/media.routes.js'
 import { auditRouter } from './modules/audit/audit.routes.js'
+import { adminCompatRouter, publicCompatRouter } from './modules/compat/compat.routes.js'
 
 export function createApp() {
   const app = express()
@@ -55,13 +56,20 @@ export function createApp() {
   })
 
   // Public endpoints
+  app.use('/api/public', publicCompatRouter)
+  app.use('/api/public/jobs/apply', publicApplicationsRouter)
   app.use('/api/public/jobs', publicJobsRouter)
   app.use('/api/public/applications', publicApplicationsRouter)
   app.use('/api/public/cms', publicCmsRouter)
+  app.use('/api/public/pages', (req, res, next) => {
+    req.url = `/pages${req.url}`
+    publicCmsRouter(req, res, next)
+  })
   app.use('/api/public/media', publicMediaRouter)
 
   // Admin endpoints
   app.use('/api/admin', adminRateLimiter)
+  app.use('/api/admin', adminCompatRouter)
   app.use('/api/admin/auth', authRouter)
   app.use('/api/admin/users', usersRouter)
   app.use('/api/admin/roles', rolesRouter)
@@ -69,6 +77,10 @@ export function createApp() {
   app.use('/api/admin/applications', adminApplicationsRouter)
   app.use('/api/admin/resumes', adminResumesRouter)
   app.use('/api/admin/cms', adminCmsRouter)
+  app.use('/api/admin/pages', (req, res, next) => {
+    req.url = `/pages${req.url}`
+    adminCmsRouter(req, res, next)
+  })
   app.use('/api/admin/media', adminMediaRouter)
   app.use('/api/admin/audit-logs', auditRouter)
 

@@ -1,0 +1,40 @@
+# Render Blueprint — SMRIKAAM WORKFORCE Backend (Free Docker Web Service)
+# Connect repository bitxhift-wq/Staffing_Service in Render Dashboard -> Blueprints.
+# Secret values (DATABASE_URL, SESSION_SECRET) are marked sync: false and must be entered in Render Dashboard.
+
+services:
+  - type: web
+    name: smrikaam-workforce-backend
+    runtime: docker
+    plan: free
+    region: singapore
+    branch: main
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: PORT
+        value: "10000"
+      - key: DB_SSL
+        value: "true"
+      - key: FRONTEND_URL
+        value: https://smrikaamworkforce.com
+      - key: CORS_ALLOWED_ORIGINS
+        value: https://smrikaamworkforce.com,https://www.smrikaamworkforce.com
+      - key: COOKIE_SAME_SITE
+        value: None
+      - key: SESSION_COOKIE_NAME
+        value: smrikaam_session
+      - key: SESSION_TTL_HOURS
+        value: "12"
+      - key: STORAGE_DRIVER
+        value: local
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        sync: false

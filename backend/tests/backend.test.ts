@@ -57,23 +57,58 @@ describe('Environment & CORS config', () => {
 describe('HTTP API security & health checks', () => {
   const app = createApp()
 
-  it('returns 503 safely on /api/health when DATABASE_URL is unset and never leaks secrets', async () => {
+  it('reports /api/health accurately for configured/unconfigured DATABASE_URL and never leaks secrets', async () => {
     const res = await request(app).get('/api/health')
-    expect(res.status).toBe(503)
-    expect(res.body.ok).toBe(false)
-    expect(res.body.database).toBe('unavailable')
+    if (process.env.DATABASE_URL) {
+      expect(res.status).toBe(200)
+      expect(res.body.ok).toBe(true)
+      expect(res.body.database).toBe('connected')
+    } else {
+      expect(res.status).toBe(503)
+      expect(res.body.ok).toBe(false)
+      expect(res.body.database).toBe('unavailable')
+    }
+    expect(res.body.service).toBe('smrikaam-workforce-backend')
     expect(res.headers['x-content-type-options']).toBe('nosniff')
     expect(res.headers['x-powered-by']).toBeUndefined()
     expect(JSON.stringify(res.body)).not.toContain('DATABASE_URL')
+    expect(JSON.stringify(res.body)).not.toContain('neon.tech')
   })
 
   it('rejects unauthenticated access to protected admin and private resume endpoints', async () => {
     expect((await request(app).get('/api/admin/auth/me')).status).toBe(401)
+    expect((await request(app).get('/api/admin/dashboard')).status).toBe(401)
+    expect((await request(app).get('/api/admin/recruitment/dashboard')).status).toBe(401)
     expect((await request(app).get('/api/admin/jobs')).status).toBe(401)
+    expect((await request(app).get('/api/admin/job-categories')).status).toBe(401)
     expect((await request(app).get('/api/admin/applications')).status).toBe(401)
+    expect((await request(app).get('/api/admin/applications/export')).status).toBe(401)
     expect((await request(app).get('/api/admin/users')).status).toBe(401)
+    expect((await request(app).get('/api/admin/pages')).status).toBe(401)
+    expect((await request(app).get('/api/admin/resumes')).status).toBe(401)
     expect((await request(app).get('/api/admin/resumes/00000000-0000-0000-0000-000000000000/download')).status).toBe(401)
+    expect((await request(app).get('/api/admin/profile/sessions')).status).toBe(401)
     expect((await request(app).get('/api/admin/audit-logs')).status).toBe(401)
+  })
+
+  it('serves public contract endpoints cleanly (read-only)', async () => {
+    const blog = await request(app).get('/api/public/blog')
+    expect(blog.status).toBe(200)
+    expect(Array.isArray(blog.body.posts)).toBe(true)
+
+    if (process.env.DATABASE_URL) {
+      const setup = await request(app).get('/api/admin/auth/setup-status')
+      expect(setup.status).toBe(200)
+      expect(setup.body.needsSetup).toBe(false)
+
+      const jobs = await request(app).get('/api/public/jobs')
+      expect(jobs.status).toBe(200)
+      expect(Array.isArray(jobs.body.jobs)).toBe(true)
+
+      const boot = await request(app).get('/api/public/bootstrap')
+      expect(boot.status).toBe(200)
+      expect(Array.isArray(boot.body.pages)).toBe(true)
+    }
   })
 
   it('returns 404 JSON for unknown API routes', async () => {

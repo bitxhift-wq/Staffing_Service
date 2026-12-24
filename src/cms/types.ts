@@ -1,13 +1,14 @@
 export interface AdminUser {
-  id: number
+  id: number | string
   fullName: string
   email: string
   jobTitle: string
   avatarUrl: string
   isActive?: boolean
-  roleId?: number
+  roleId?: number | string
   roleSlug: string
   roleName: string
+  roles?: string[]
   permissions: string[]
   lastLoginAt?: string | null
   createdAt?: string | null
@@ -15,7 +16,7 @@ export interface AdminUser {
 }
 
 export interface AdminRole {
-  id: number
+  id: number | string
   slug: string
   name: string
   description: string
@@ -25,7 +26,7 @@ export interface AdminRole {
 }
 
 export interface AdminPermission {
-  id: number
+  id: number | string
   code: string
   label: string
   category: string

@@ -181,3 +181,67 @@ usersRouter.patch('/:id', requireAuth, requireCsrf, requirePermission('users.wri
     next(err)
   }
 })
+
+// POST /api/admin/users/:id/reset-password
+usersRouter.post(
+  '/:id/reset-password',
+  requireAuth,
+  requireCsrf,
+  requirePermission('users.write'),
+  async (req, res, next) => {
+    try {
+      const { newPassword } = z.object({ newPassword: z.string().min(12) }).parse(req.body)
+      const passwordHash = await hashPassword(newPassword)
+      const updated = await withTransaction(async (client) => {
+        const resUpdate = await client.query('UPDATE admin_users SET password_hash = $1 WHERE id = $2 RETURNING id', [
+          passwordHash,
+          req.params.id
+        ])
+        if (resUpdate.rows.length === 0) throw notFound('Admin user not found.')
+        await client.query('UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL', [
+          req.params.id
+        ])
+        return true
+      })
+      await recordAuditLog({
+        actorId: req.admin!.id,
+        actorEmail: req.admin!.email,
+        action: 'users.reset_password',
+        resourceType: 'admin_user',
+        resourceId: req.params.id,
+        ipAddress: req.ip || ''
+      })
+      res.json({ ok: updated })
+    } catch (err) {
+      next(err)
+    }
+  }
+)
+
+// POST /api/admin/users/:id/revoke-sessions
+usersRouter.post(
+  '/:id/revoke-sessions',
+  requireAuth,
+  requireCsrf,
+  requirePermission('users.write'),
+  async (req, res, next) => {
+    try {
+      const revoked = await query(
+        'UPDATE sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL RETURNING id',
+        [req.params.id]
+      )
+      await recordAuditLog({
+        actorId: req.admin!.id,
+        actorEmail: req.admin!.email,
+        action: 'users.revoke_sessions',
+        resourceType: 'admin_user',
+        resourceId: req.params.id,
+        details: { revokedCount: revoked.rows.length },
+        ipAddress: req.ip || ''
+      })
+      res.json({ revokedCount: revoked.rows.length })
+    } catch (err) {
+      next(err)
+    }
+  }
+)

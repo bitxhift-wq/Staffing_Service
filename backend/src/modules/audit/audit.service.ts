@@ -70,6 +70,7 @@ export async function listAuditLogs(params: {
 
   return {
     items: rowsRes.rows,
+    logs: rowsRes.rows,
     total,
     page: params.page,
     pageSize: params.pageSize

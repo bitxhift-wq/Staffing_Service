@@ -54,62 +54,58 @@ adminMediaRouter.get('/', requireAuth, requirePermission('media.read'), async (_
   }
 })
 
-// POST /api/admin/media
-adminMediaRouter.post(
-  '/',
-  requireAuth,
-  requireCsrf,
-  requirePermission('media.write'),
-  upload.single('file'),
-  async (req, res, next) => {
-    try {
-      if (!req.file) throw badRequest('No media file provided.')
-      validateMediaFile(req.file)
+// POST /api/admin/media and POST /api/admin/media/upload
+const handleMediaUpload: import('express').RequestHandler = async (req, res, next) => {
+  try {
+    if (!req.file) throw badRequest('No media file provided.')
+    validateMediaFile(req.file)
 
-      const storage = getStorageAdapter()
-      const stored = await storage.putPublicObject({
-        originalFilename: req.file.originalname,
-        mimeType: req.file.mimetype,
-        data: req.file.buffer
-      })
+    const storage = getStorageAdapter()
+    const stored = await storage.putPublicObject({
+      originalFilename: req.file.originalname,
+      mimeType: req.file.mimetype,
+      data: req.file.buffer
+    })
 
-      const altText = typeof req.body?.altText === 'string' ? req.body.altText.trim().slice(0, 255) : ''
-      const result = await query(
-        `
-        INSERT INTO media_assets (
-          storage_driver, storage_key, public_url, original_filename, mime_type, size_bytes, sha256, alt_text, uploaded_by
-        )
-        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-        RETURNING id, public_url AS "publicUrl", original_filename AS "originalFilename", mime_type AS "mimeType", size_bytes AS "sizeBytes", alt_text AS "altText"
-        `,
-        [
-          stored.storageDriver,
-          stored.storageKey,
-          stored.publicUrl,
-          stored.originalFilename,
-          stored.mimeType,
-          stored.sizeBytes,
-          stored.sha256,
-          altText,
-          req.admin!.id
-        ]
+    const altText = typeof req.body?.altText === 'string' ? req.body.altText.trim().slice(0, 255) : ''
+    const result = await query(
+      `
+      INSERT INTO media_assets (
+        storage_driver, storage_key, public_url, original_filename, mime_type, size_bytes, sha256, alt_text, uploaded_by
       )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+      RETURNING id, public_url AS "publicUrl", original_filename AS "originalFilename", mime_type AS "mimeType", size_bytes AS "sizeBytes", alt_text AS "altText"
+      `,
+      [
+        stored.storageDriver,
+        stored.storageKey,
+        stored.publicUrl,
+        stored.originalFilename,
+        stored.mimeType,
+        stored.sizeBytes,
+        stored.sha256,
+        altText,
+        req.admin!.id
+      ]
+    )
 
-      await recordAuditLog({
-        actorId: req.admin!.id,
-        actorEmail: req.admin!.email,
-        action: 'media.upload',
-        resourceType: 'media_asset',
-        resourceId: String(result.rows[0].id),
-        ipAddress: req.ip || ''
-      })
+    await recordAuditLog({
+      actorId: req.admin!.id,
+      actorEmail: req.admin!.email,
+      action: 'media.upload',
+      resourceType: 'media_asset',
+      resourceId: String(result.rows[0].id),
+      ipAddress: req.ip || ''
+    })
 
-      res.status(201).json({ media: result.rows[0] })
-    } catch (err) {
-      next(err)
-    }
+    res.status(201).json({ media: result.rows[0], asset: result.rows[0] })
+  } catch (err) {
+    next(err)
   }
-)
+}
+
+adminMediaRouter.post('/', requireAuth, requireCsrf, requirePermission('media.write'), upload.single('file'), handleMediaUpload)
+adminMediaRouter.post('/upload', requireAuth, requireCsrf, requirePermission('media.write'), upload.single('file'), handleMediaUpload)
 
 // DELETE /api/admin/media/:id
 adminMediaRouter.delete('/:id', requireAuth, requireCsrf, requirePermission('media.delete'), async (req, res, next) => {

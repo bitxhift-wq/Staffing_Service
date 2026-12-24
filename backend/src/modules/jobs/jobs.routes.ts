@@ -12,17 +12,23 @@ export const adminJobsRouter = Router()
 
 const JOB_SELECT = `
   j.id,
+  SUBSTRING(j.id::text FROM 1 FOR 8) AS "jobRefId",
   j.category_id AS "categoryId",
   c.name AS "categoryName",
   j.title,
   j.slug,
   j.department,
+  j.department AS "jobFunction",
+  COALESCE(c.name, j.department) AS "industry",
   j.location,
   j.employment_type AS "employmentType",
   j.experience,
+  j.experience AS "experienceLabel",
   j.description,
+  j.description AS "summary",
   j.responsibilities,
   j.requirements,
+  j.requirements AS "skills",
   j.benefits,
   j.application_deadline AS "applicationDeadline",
   j.status,
@@ -261,46 +267,92 @@ adminJobsRouter.put('/:id', requireAuth, requireCsrf, requirePermission('jobs.wr
   }
 })
 
-// PATCH /api/admin/jobs/:id/status (publish / unpublish / close / archive)
-adminJobsRouter.patch(
-  '/:id/status',
-  requireAuth,
-  requireCsrf,
-  requirePermission('jobs.publish'),
-  async (req, res, next) => {
-    try {
-      const { status } = JobPublishSchema.parse(req.body)
-      const jobId = req.params.id
+// PATCH & POST /api/admin/jobs/:id/status (publish / unpublish / close / archive)
+const handleJobStatusChange = async (req: import('express').Request, res: import('express').Response, next: import('express').NextFunction) => {
+  try {
+    const { status } = JobPublishSchema.parse(req.body)
+    const jobId = req.params.id
 
-      const result = await query(
-        `
-        UPDATE jobs
-        SET status = $1,
-            published_at = CASE WHEN $1 = 'published' THEN COALESCE(published_at, NOW()) ELSE published_at END,
-            updated_by = $2
-        WHERE id = $3 AND deleted_at IS NULL
-        RETURNING id, status, published_at AS "publishedAt"
-        `,
-        [status, req.admin!.id, jobId]
-      )
-      if (result.rows.length === 0) throw notFound('Job posting not found.')
+    const result = await query(
+      `
+      UPDATE jobs
+      SET status = $1,
+          published_at = CASE WHEN $1 = 'published' THEN COALESCE(published_at, NOW()) ELSE published_at END,
+          updated_by = $2
+      WHERE id = $3 AND deleted_at IS NULL
+      RETURNING id, status, published_at AS "publishedAt"
+      `,
+      [status, req.admin!.id, jobId]
+    )
+    if (result.rows.length === 0) throw notFound('Job posting not found.')
 
-      await recordAuditLog({
-        actorId: req.admin!.id,
-        actorEmail: req.admin!.email,
-        action: 'jobs.status_change',
-        resourceType: 'job',
-        resourceId: jobId,
-        details: { status },
-        ipAddress: req.ip || ''
-      })
+    await recordAuditLog({
+      actorId: req.admin!.id,
+      actorEmail: req.admin!.email,
+      action: 'jobs.status_change',
+      resourceType: 'job',
+      resourceId: jobId,
+      details: { status },
+      ipAddress: req.ip || ''
+    })
 
-      res.json({ job: result.rows[0] })
-    } catch (err) {
-      next(err)
-    }
+    res.json({ job: result.rows[0] })
+  } catch (err) {
+    next(err)
   }
-)
+}
+
+adminJobsRouter.patch('/:id/status', requireAuth, requireCsrf, requirePermission('jobs.publish'), handleJobStatusChange)
+adminJobsRouter.post('/:id/status', requireAuth, requireCsrf, requirePermission('jobs.publish'), handleJobStatusChange)
+
+// POST /api/admin/jobs/:id/duplicate
+adminJobsRouter.post('/:id/duplicate', requireAuth, requireCsrf, requirePermission('jobs.write'), async (req, res, next) => {
+  try {
+    const origRes = await query('SELECT * FROM jobs WHERE id = $1 AND deleted_at IS NULL LIMIT 1', [req.params.id])
+    if (origRes.rows.length === 0) throw notFound('Job posting not found.')
+    const o = origRes.rows[0]
+    const copySlug = slugify(`${o.slug}-copy-${Date.now().toString(36)}`)
+    const ins = await query(
+      `
+      INSERT INTO jobs (
+        category_id, title, slug, department, location, employment_type, experience,
+        description, responsibilities, requirements, benefits, application_deadline,
+        status, created_by, updated_by
+      )
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9::jsonb,$10::jsonb,$11::jsonb,$12,'draft',$13,$13)
+      RETURNING id, slug, SUBSTRING(id::text FROM 1 FOR 8) AS "jobRefId"
+      `,
+      [
+        o.category_id,
+        `${o.title} (Copy)`,
+        copySlug,
+        o.department,
+        o.location,
+        o.employment_type,
+        o.experience,
+        o.description,
+        JSON.stringify(o.responsibilities || []),
+        JSON.stringify(o.requirements || []),
+        JSON.stringify(o.benefits || []),
+        o.application_deadline,
+        req.admin!.id
+      ]
+    )
+    const row = ins.rows[0]
+    await recordAuditLog({
+      actorId: req.admin!.id,
+      actorEmail: req.admin!.email,
+      action: 'jobs.duplicate',
+      resourceType: 'job',
+      resourceId: String(row.id),
+      details: { sourceJobId: req.params.id },
+      ipAddress: req.ip || ''
+    })
+    res.status(201).json({ id: row.id, jobRefId: row.jobRefId, slug: row.slug })
+  } catch (err) {
+    next(err)
+  }
+})
 
 // DELETE /api/admin/jobs/:id (soft-delete)
 adminJobsRouter.delete('/:id', requireAuth, requireCsrf, requirePermission('jobs.delete'), async (req, res, next) => {
