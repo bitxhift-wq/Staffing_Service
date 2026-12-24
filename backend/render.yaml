@@ -23,7 +23,7 @@ services:
       - key: DB_SSL
         value: "true"
       - key: FRONTEND_URL
-        value: https://smrikaamworkforce.com
+        value: https://www.smrikaamworkforce.com
       - key: CORS_ALLOWED_ORIGINS
         value: https://smrikaamworkforce.com,https://www.smrikaamworkforce.com
       - key: COOKIE_SAME_SITE
@@ -34,6 +34,10 @@ services:
         value: "12"
       - key: STORAGE_DRIVER
         value: local
+      - key: FRAPPE_CRM_BASE_URL
+        value: https://smrikaam-crm.nvi.frappe.cloud
+      - key: FRAPPE_SYNC_ENABLED
+        value: "false"
       - key: DATABASE_URL
         sync: false
       - key: SESSION_SECRET

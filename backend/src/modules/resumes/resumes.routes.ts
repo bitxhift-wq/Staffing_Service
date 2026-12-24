@@ -4,6 +4,7 @@ import { requireAuth } from '../../middleware/auth.middleware.js'
 import { requirePermission } from '../../middleware/rbac.middleware.js'
 import { notFound } from '../../utils/errors.js'
 import { getStorageAdapter } from '../../utils/storage.js'
+import { fetchFrappePrivateFile } from '../../utils/frappeClient.js'
 import { sanitizeFilename } from '../../utils/slug.js'
 import { recordAuditLog } from '../audit/audit.service.js'
 
@@ -50,17 +51,19 @@ adminResumesRouter.get(
       const result = await query<{
         id: string
         storage_key: string
+        frappe_file_url: string
         original_filename: string
         mime_type: string
       }>(
-        'SELECT id, storage_key, original_filename, mime_type FROM resumes WHERE id = $1 LIMIT 1',
+        'SELECT id, storage_key, frappe_file_url, original_filename, mime_type FROM resumes WHERE id = $1 LIMIT 1',
         [req.params.id]
       )
       const resume = result.rows[0]
       if (!resume) throw notFound('Resume not found.')
 
-      const storage = getStorageAdapter()
-      const data = await storage.getPrivateObject(resume.storage_key)
+      const data = resume.frappe_file_url
+        ? await fetchFrappePrivateFile(resume.frappe_file_url)
+        : await getStorageAdapter().getPrivateObject(resume.storage_key)
 
       await recordAuditLog({
         actorId: req.admin!.id,

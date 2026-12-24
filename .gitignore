@@ -8,3 +8,5 @@ node_modules/
 *.tsbuildinfo
 data/
 uploads/
+.tmp-c-ls*/
+.tmp-chrome/

@@ -8,6 +8,7 @@ import { requirePermission } from '../../middleware/rbac.middleware.js'
 import { publicWriteRateLimiter } from '../../middleware/rate-limit.middleware.js'
 import { badRequest, conflict, notFound } from '../../utils/errors.js'
 import { getStorageAdapter, validateResumeFile } from '../../utils/storage.js'
+import { isFrappeConfigured, submitCandidateApplicationToFrappe } from '../../utils/frappeClient.js'
 import { recordAuditLog } from '../audit/audit.service.js'
 
 export const publicApplicationsRouter = Router()
@@ -45,20 +46,23 @@ publicApplicationsRouter.post('/', publicWriteRateLimiter, upload.single('resume
     }
 
     let resolvedJobId: string | null = null
+    let resolvedJobTitle = ''
     if (input.jobId) {
-      const jobRes = await query<{ id: string }>(
-        "SELECT id FROM jobs WHERE id = $1 AND status = 'published' AND deleted_at IS NULL LIMIT 1",
+      const jobRes = await query<{ id: string; title: string }>(
+        "SELECT id, title FROM jobs WHERE id = $1 AND status = 'published' AND deleted_at IS NULL LIMIT 1",
         [input.jobId]
       )
       if (jobRes.rows.length === 0) throw badRequest('Referenced job posting is not open for applications.', 'JOB_NOT_OPEN')
       resolvedJobId = jobRes.rows[0].id
+      resolvedJobTitle = jobRes.rows[0].title
     } else if (input.jobSlug) {
-      const jobRes = await query<{ id: string }>(
-        "SELECT id FROM jobs WHERE slug = $1 AND status = 'published' AND deleted_at IS NULL LIMIT 1",
+      const jobRes = await query<{ id: string; title: string }>(
+        "SELECT id, title FROM jobs WHERE slug = $1 AND status = 'published' AND deleted_at IS NULL LIMIT 1",
         [input.jobSlug]
       )
       if (jobRes.rows.length === 0) throw badRequest('Referenced job posting is not open for applications.', 'JOB_NOT_OPEN')
       resolvedJobId = jobRes.rows[0].id
+      resolvedJobTitle = jobRes.rows[0].title
     }
 
     // Store resume privately before DB transaction; clean up on DB failure
@@ -125,22 +129,75 @@ publicApplicationsRouter.post('/', publicWriteRateLimiter, upload.single('resume
           resumeId = resumeRes.rows[0].id
         }
 
+        const initialSyncStatus = env.FRAPPE_SYNC_ENABLED && isFrappeConfigured() ? 'pending' : 'not_applicable'
         const appRes = await client.query<{ id: string; status: string; created_at: Date }>(
           `
-          INSERT INTO applications (job_id, candidate_id, resume_id, experience, cover_note, status, submitted_ip)
-          VALUES ($1, $2, $3, $4, $5, 'new', $6)
+          INSERT INTO applications (job_id, candidate_id, resume_id, experience, cover_note, status, submitted_ip, crm_sync_status)
+          VALUES ($1, $2, $3, $4, $5, 'new', $6, $7)
           RETURNING id, status, created_at
           `,
-          [resolvedJobId, candidateId, resumeId, input.experience, input.coverNote, (req.ip || '').slice(0, 64)]
+          [resolvedJobId, candidateId, resumeId, input.experience, input.coverNote, (req.ip || '').slice(0, 64), initialSyncStatus]
         )
 
-        return appRes.rows[0]
+        return { ...appRes.rows[0], resumeId, initialSyncStatus }
       })
+
+      let crmSyncStatus = created.initialSyncStatus
+      let crmReferenceId = ''
+
+      if (created.initialSyncStatus === 'pending') {
+        const sync = await submitCandidateApplicationToFrappe(
+          {
+            fullName: input.fullName,
+            email: input.email,
+            phone: input.phone,
+            currentLocation: input.location,
+            experience: input.experience,
+            applyingJob: resolvedJobTitle || input.jobSlug || '',
+            additionalInfo: input.coverNote
+          },
+          req.file
+            ? {
+                originalFilename: req.file.originalname,
+                mimeType: req.file.mimetype,
+                data: req.file.buffer
+              }
+            : null
+        )
+
+        if (sync.ok) {
+          crmSyncStatus = 'synced'
+          crmReferenceId = sync.referenceId || ''
+          await query(
+            `
+            UPDATE applications
+            SET crm_sync_status = 'synced', crm_reference_id = $1, crm_sync_error = '', crm_synced_at = NOW(), crm_retry_count = crm_retry_count + $2
+            WHERE id = $3
+            `,
+            [crmReferenceId, Math.max(0, sync.attempts - 1), created.id]
+          )
+          if (sync.fileUrl && created.resumeId) {
+            await query('UPDATE resumes SET frappe_file_url = $1 WHERE id = $2', [sync.fileUrl, created.resumeId])
+          }
+        } else {
+          crmSyncStatus = 'failed'
+          await query(
+            `
+            UPDATE applications
+            SET crm_sync_status = 'failed', crm_sync_error = $1, crm_retry_count = crm_retry_count + $2
+            WHERE id = $3
+            `,
+            [sync.message, Math.max(1, sync.attempts), created.id]
+          )
+        }
+      }
 
       res.status(201).json({
         applicationId: created.id,
         status: created.status,
-        submittedAt: created.created_at
+        submittedAt: created.created_at,
+        crmSyncStatus,
+        ...(crmReferenceId ? { crmReferenceId } : {})
       })
     } catch (err) {
       if (storedResume) {
@@ -206,6 +263,11 @@ adminApplicationsRouter.get('/', requireAuth, requirePermission('applications.re
         a.id,
         a.status,
         a.experience,
+        a.crm_sync_status AS "crmSyncStatus",
+        a.crm_reference_id AS "crmReferenceId",
+        a.crm_sync_error AS "crmSyncError",
+        a.crm_synced_at AS "crmSyncedAt",
+        a.crm_retry_count AS "crmRetryCount",
         a.created_at AS "submittedAt",
         a.updated_at AS "updatedAt",
         j.id AS "jobId",
@@ -216,7 +278,8 @@ adminApplicationsRouter.get('/', requireAuth, requirePermission('applications.re
         c.email AS "candidateEmail",
         c.phone AS "candidatePhone",
         r.id AS "resumeId",
-        r.original_filename AS "resumeFilename"
+        r.original_filename AS "resumeFilename",
+        r.frappe_file_url AS "frappeFileUrl"
       FROM applications a
       JOIN candidates c ON c.id = a.candidate_id
       LEFT JOIN jobs j ON j.id = a.job_id
@@ -244,6 +307,11 @@ adminApplicationsRouter.get('/:id', requireAuth, requirePermission('applications
         a.experience,
         a.cover_note AS "coverNote",
         a.internal_notes AS "internalNotes",
+        a.crm_sync_status AS "crmSyncStatus",
+        a.crm_reference_id AS "crmReferenceId",
+        a.crm_sync_error AS "crmSyncError",
+        a.crm_synced_at AS "crmSyncedAt",
+        a.crm_retry_count AS "crmRetryCount",
         a.created_at AS "submittedAt",
         a.updated_at AS "updatedAt",
         j.id AS "jobId",
@@ -258,7 +326,8 @@ adminApplicationsRouter.get('/:id', requireAuth, requirePermission('applications
         r.id AS "resumeId",
         r.original_filename AS "resumeFilename",
         r.mime_type AS "resumeMimeType",
-        r.size_bytes AS "resumeSizeBytes"
+        r.size_bytes AS "resumeSizeBytes",
+        r.frappe_file_url AS "frappeFileUrl"
       FROM applications a
       JOIN candidates c ON c.id = a.candidate_id
       LEFT JOIN jobs j ON j.id = a.job_id
@@ -318,3 +387,128 @@ const handleUpdateApplicationStatus: import('express').RequestHandler = async (r
 
 adminApplicationsRouter.patch('/:id/status', requireAuth, requireCsrf, requirePermission('applications.write'), handleUpdateApplicationStatus)
 adminApplicationsRouter.put('/:id', requireAuth, requireCsrf, requirePermission('applications.write'), handleUpdateApplicationStatus)
+
+// POST /api/admin/applications/:id/crm-sync (safe retry — skips if already synced to prevent duplicates)
+adminApplicationsRouter.post(
+  '/:id/crm-sync',
+  requireAuth,
+  requireCsrf,
+  requirePermission('applications.write'),
+  async (req, res, next) => {
+    try {
+      const appRes = await query<{
+        id: string
+        crm_sync_status: string
+        crm_reference_id: string
+        experience: string
+        cover_note: string
+        full_name: string
+        email: string
+        phone: string
+        location: string
+        job_title: string | null
+        resume_id: string | null
+        storage_key: string | null
+        original_filename: string | null
+        mime_type: string | null
+      }>(
+        `
+        SELECT
+          a.id, a.crm_sync_status, a.crm_reference_id, a.experience, a.cover_note,
+          c.full_name, c.email, c.phone, c.location,
+          j.title AS job_title,
+          r.id AS resume_id, r.storage_key, r.original_filename, r.mime_type
+        FROM applications a
+        JOIN candidates c ON c.id = a.candidate_id
+        LEFT JOIN jobs j ON j.id = a.job_id
+        LEFT JOIN resumes r ON r.id = a.resume_id
+        WHERE a.id = $1
+        LIMIT 1
+        `,
+        [req.params.id]
+      )
+      const row = appRes.rows[0]
+      if (!row) throw notFound('Application not found.')
+
+      // Duplicate protection: never re-submit an application that is already synced to Frappe CRM
+      if (row.crm_sync_status === 'synced') {
+        res.json({
+          ok: true,
+          skipped: true,
+          crmSyncStatus: 'synced',
+          crmReferenceId: row.crm_reference_id
+        })
+        return
+      }
+
+      if (!isFrappeConfigured()) {
+        throw badRequest('Frappe CRM credentials are not configured on the backend.', 'FRAPPE_NOT_CONFIGURED')
+      }
+
+      let resumeInput: { originalFilename: string; mimeType: string; data: Buffer } | null = null
+      if (row.storage_key && row.original_filename && row.mime_type) {
+        const buf = await getStorageAdapter().getPrivateObject(row.storage_key)
+        resumeInput = {
+          originalFilename: row.original_filename,
+          mimeType: row.mime_type,
+          data: buf
+        }
+      }
+
+      const sync = await submitCandidateApplicationToFrappe(
+        {
+          fullName: row.full_name,
+          email: row.email,
+          phone: row.phone,
+          currentLocation: row.location,
+          experience: row.experience,
+          applyingJob: row.job_title || '',
+          additionalInfo: row.cover_note
+        },
+        resumeInput
+      )
+
+      if (sync.ok) {
+        await query(
+          `
+          UPDATE applications
+          SET crm_sync_status = 'synced', crm_reference_id = $1, crm_sync_error = '', crm_synced_at = NOW(), crm_retry_count = crm_retry_count + 1
+          WHERE id = $2
+          `,
+          [sync.referenceId || '', row.id]
+        )
+        if (sync.fileUrl && row.resume_id) {
+          await query('UPDATE resumes SET frappe_file_url = $1 WHERE id = $2', [sync.fileUrl, row.resume_id])
+        }
+      } else {
+        await query(
+          `
+          UPDATE applications
+          SET crm_sync_status = 'failed', crm_sync_error = $1, crm_retry_count = crm_retry_count + 1
+          WHERE id = $2
+          `,
+          [sync.message, row.id]
+        )
+      }
+
+      await recordAuditLog({
+        actorId: req.admin!.id,
+        actorEmail: req.admin!.email,
+        action: 'applications.crm_sync_retry',
+        resourceType: 'application',
+        resourceId: row.id,
+        details: { ok: sync.ok, referenceId: sync.referenceId || null },
+        ipAddress: req.ip || ''
+      })
+
+      res.status(sync.ok ? 200 : 502).json({
+        ok: sync.ok,
+        crmSyncStatus: sync.ok ? 'synced' : 'failed',
+        ...(sync.referenceId ? { crmReferenceId: sync.referenceId } : {}),
+        message: sync.message
+      })
+    } catch (err) {
+      next(err)
+    }
+  }
+)

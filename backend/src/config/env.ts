@@ -39,6 +39,20 @@ const EnvSchema = z.object({
   R2_BUCKET_NAME: z.string().optional().default(''),
   R2_PUBLIC_BASE_URL: z.string().optional().default(''),
 
+  // Frappe CRM Integration (server-only — NEVER expose via VITE_*)
+  FRAPPE_CRM_BASE_URL: z.string().optional().default(''),
+  FRAPPE_API_KEY: z.string().optional().default(''),
+  FRAPPE_API_SECRET: z.string().optional().default(''),
+  FRAPPE_CANDIDATE_APP_PATH: z
+    .string()
+    .default('/api/method/crm.api.candidate_application.submit_application'),
+  FRAPPE_SYNC_ENABLED: z
+    .enum(['true', 'false'])
+    .optional()
+    .default('false')
+    .transform((v) => v === 'true'),
+  FRAPPE_TIMEOUT_MS: z.coerce.number().int().positive().max(60_000).default(15_000),
+
   BOOTSTRAP_ADMIN_NAME: z.string().optional().default(''),
   BOOTSTRAP_ADMIN_EMAIL: z.string().optional().default(''),
   BOOTSTRAP_ADMIN_PASSWORD: z.string().optional().default('')
