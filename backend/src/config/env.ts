@@ -15,7 +15,7 @@ const EnvSchema = z.object({
     .optional()
     .transform((v) => (v === undefined ? undefined : v === 'true')),
 
-  FRONTEND_URL: z.string().url().default('https://smrikaamworkforce.com'),
+  FRONTEND_URL: z.string().url().default('https://www.smrikaamworkforce.com'),
   CORS_ALLOWED_ORIGINS: z
     .string()
     .default('https://smrikaamworkforce.com,https://www.smrikaamworkforce.com'),
@@ -38,15 +38,6 @@ const EnvSchema = z.object({
   R2_SECRET_ACCESS_KEY: z.string().optional().default(''),
   R2_BUCKET_NAME: z.string().optional().default(''),
   R2_PUBLIC_BASE_URL: z.string().optional().default(''),
-
-  // Generic S3-compatible aliases (optional)
-  OBJECT_STORAGE_ENDPOINT: z.string().optional().default(''),
-  OBJECT_STORAGE_REGION: z.string().optional().default('auto'),
-  OBJECT_STORAGE_PUBLIC_BUCKET: z.string().optional().default(''),
-  OBJECT_STORAGE_PRIVATE_BUCKET: z.string().optional().default(''),
-  OBJECT_STORAGE_ACCESS_KEY_ID: z.string().optional().default(''),
-  OBJECT_STORAGE_SECRET_ACCESS_KEY: z.string().optional().default(''),
-  OBJECT_STORAGE_PUBLIC_BASE_URL: z.string().optional().default(''),
 
   BOOTSTRAP_ADMIN_NAME: z.string().optional().default(''),
   BOOTSTRAP_ADMIN_EMAIL: z.string().optional().default(''),
