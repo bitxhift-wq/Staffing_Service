@@ -33,10 +33,10 @@ publicCompatRouter.get('/blog', (_req, res) => {
   res.json({ posts: [], categories: [] })
 })
 
-// GET /api/admin/dashboard (real Neon DB counts + recent audit logs)
+// GET /api/admin/dashboard (real Neon DB counts + recent audit logs matching DashboardData contract)
 adminCompatRouter.get('/dashboard', requireAuth, requirePermission('dashboard.read'), async (_req, res, next) => {
   try {
-    const [jobsRes, appsRes, usersRes, pagesRes, mediaRes, logsRes] = await Promise.all([
+    const [jobsRes, appsRes, usersRes, pagesRes, recentPagesRes, mediaRes, logsRes] = await Promise.all([
       query<{ total: string; published: string; draft: string }>(`
         SELECT
           COUNT(*)::text AS total,
@@ -44,34 +44,126 @@ adminCompatRouter.get('/dashboard', requireAuth, requirePermission('dashboard.re
           COUNT(*) FILTER (WHERE status = 'draft')::text AS draft
         FROM jobs WHERE deleted_at IS NULL
       `),
-      query<{ total: string; new_count: string }>(`
+      query<{ total: string; new_count: string; in_progress: string; completed: string; closed: string }>(`
         SELECT
           COUNT(*)::text AS total,
-          COUNT(*) FILTER (WHERE status = 'new')::text AS new_count
+          COUNT(*) FILTER (WHERE status = 'new')::text AS new_count,
+          COUNT(*) FILTER (WHERE status IN ('screening', 'shortlisted', 'interview'))::text AS in_progress,
+          COUNT(*) FILTER (WHERE status = 'offered')::text AS completed,
+          COUNT(*) FILTER (WHERE status IN ('rejected', 'withdrawn'))::text AS closed
         FROM applications
       `),
-      query<{ total: string }>('SELECT COUNT(*)::text AS total FROM admin_users WHERE is_active = TRUE'),
-      query<{ total: string }>('SELECT COUNT(*)::text AS total FROM cms_pages'),
+      query<{ total: string; active: string }>(`
+        SELECT
+          COUNT(*)::text AS total,
+          COUNT(*) FILTER (WHERE is_active = TRUE)::text AS active
+        FROM admin_users
+      `),
+      query<{ total: string; published: string; draft: string }>(`
+        SELECT
+          COUNT(*)::text AS total,
+          COUNT(*) FILTER (WHERE status = 'published')::text AS published,
+          COUNT(*) FILTER (WHERE status = 'draft')::text AS draft
+        FROM cms_pages
+      `),
+      query(`
+        SELECT
+          p.id,
+          p.title,
+          p.slug,
+          p.page_type AS "pageType",
+          p.status,
+          p.updated_at AS "updatedAt",
+          COALESCE(u.full_name, 'System') AS "updatedByName"
+        FROM cms_pages p
+        LEFT JOIN admin_users u ON u.id = p.updated_by
+        ORDER BY p.updated_at DESC
+        LIMIT 8
+      `),
       query<{ total: string }>('SELECT COUNT(*)::text AS total FROM media_assets'),
       query(`
-        SELECT id, actor_email AS "actorEmail", action, resource_type AS "resourceType",
-               resource_id AS "resourceId", created_at AS "createdAt"
-        FROM audit_logs ORDER BY created_at DESC LIMIT 10
+        SELECT
+          a.id,
+          COALESCE(u.full_name, a.actor_email, 'System') AS "actorName",
+          a.actor_email AS "actorEmail",
+          a.action,
+          a.resource_type AS "resourceType",
+          a.resource_id AS "resourceId",
+          a.details,
+          a.ip_address AS "ipAddress",
+          a.created_at AS "createdAt"
+        FROM audit_logs a
+        LEFT JOIN admin_users u ON u.id = a.actor_id
+        ORDER BY a.created_at DESC
+        LIMIT 10
       `)
     ])
 
+    const totalPages = Number(pagesRes.rows[0]?.total || 0)
+    const publishedPages = Number(pagesRes.rows[0]?.published || 0)
+    const draftPages = Number(pagesRes.rows[0]?.draft || 0)
+    const totalJobs = Number(jobsRes.rows[0]?.total || 0)
+    const publishedJobs = Number(jobsRes.rows[0]?.published || 0)
+    const draftJobs = Number(jobsRes.rows[0]?.draft || 0)
+    const totalApps = Number(appsRes.rows[0]?.total || 0)
+    const newApps = Number(appsRes.rows[0]?.new_count || 0)
+    const inProgressApps = Number(appsRes.rows[0]?.in_progress || 0)
+    const completedApps = Number(appsRes.rows[0]?.completed || 0)
+    const closedApps = Number(appsRes.rows[0]?.closed || 0)
+    const totalAdmins = Number(usersRes.rows[0]?.total || 0)
+    const activeAdmins = Number(usersRes.rows[0]?.active || 0)
+    const totalMedia = Number(mediaRes.rows[0]?.total || 0)
+
+    const recentActivities = logsRes.rows.map((r) => ({
+      ...r,
+      createdAt: r.createdAt instanceof Date ? r.createdAt.toISOString() : String(r.createdAt || '')
+    }))
+    const recentlyUpdatedPages = recentPagesRes.rows.map((p) => ({
+      ...p,
+      updatedAt: p.updatedAt instanceof Date ? p.updatedAt.toISOString() : String(p.updatedAt || '')
+    }))
+
     res.json({
-      stats: {
-        totalJobs: Number(jobsRes.rows[0]?.total || 0),
-        publishedJobs: Number(jobsRes.rows[0]?.published || 0),
-        draftJobs: Number(jobsRes.rows[0]?.draft || 0),
-        totalApplications: Number(appsRes.rows[0]?.total || 0),
-        newApplications: Number(appsRes.rows[0]?.new_count || 0),
-        activeUsers: Number(usersRes.rows[0]?.total || 0),
-        totalPages: Number(pagesRes.rows[0]?.total || 0),
-        totalMedia: Number(mediaRes.rows[0]?.total || 0)
+      kpis: {
+        totalPages,
+        publishedPages,
+        draftPages,
+        totalBlogPosts: 0,
+        publishedBlogPosts: 0,
+        totalServices: 0,
+        publishedServices: 0,
+        totalEnquiries: 0,
+        pendingEnquiries: 0,
+        totalAdmins,
+        activeAdmins,
+        totalMedia,
+        publishedTestimonials: 0
       },
-      recentActivities: logsRes.rows
+      publishingStats: {
+        contentBreakdown: [
+          { label: 'Pages', published: publishedPages, draft: draftPages, scheduled: 0 },
+          { label: 'Jobs', published: publishedJobs, draft: draftJobs, scheduled: 0 },
+          { label: 'Blog', published: 0, draft: 0, scheduled: 0 }
+        ],
+        enquiryBreakdown: [
+          { status: 'New', count: newApps },
+          { status: 'In Progress', count: inProgressApps },
+          { status: 'Completed', count: completedApps },
+          { status: 'Closed', count: closedApps }
+        ]
+      },
+      stats: {
+        totalJobs,
+        publishedJobs,
+        draftJobs,
+        totalApplications: totalApps,
+        newApplications: newApps,
+        activeUsers: activeAdmins,
+        totalPages,
+        totalMedia
+      },
+      recentActivities,
+      recentlyUpdatedPages
     })
   } catch (err) {
     next(err)
