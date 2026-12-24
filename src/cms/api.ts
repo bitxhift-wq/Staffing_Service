@@ -10,13 +10,20 @@ export function getCsrfToken(): string {
   return currentCsrfToken
 }
 
+export interface ApiErrorDetail {
+  path: string
+  message: string
+}
+
 export class ApiError extends Error {
   status: number
   code?: string
-  constructor(message: string, status: number, code?: string) {
+  details?: ApiErrorDetail[]
+  constructor(message: string, status: number, code?: string, details?: ApiErrorDetail[]) {
     super(message)
     this.status = status
     this.code = code
+    this.details = details
   }
 }
 
@@ -50,9 +57,26 @@ export async function apiRequest<T>(url: string, init: RequestInit = {}): Promis
   }
 
   if (!res.ok) {
-    const msg = typeof parsed.error === 'string' ? parsed.error : `Request failed (${res.status})`
+    const baseMsg = typeof parsed.error === 'string' ? parsed.error : `Request failed (${res.status})`
     const code = typeof parsed.code === 'string' ? parsed.code : undefined
-    throw new ApiError(msg, res.status, code)
+    const details = Array.isArray(parsed.details)
+      ? (parsed.details as Array<Record<string, unknown>>)
+          .filter((d) => d && typeof d.message === 'string')
+          .map((d) => ({
+            path: typeof d.path === 'string' ? d.path : '',
+            message: String(d.message)
+          }))
+      : undefined
+
+    let msg = baseMsg
+    if (details && details.length > 0) {
+      const formatted = details
+        .map((d) => (d.path ? `${d.path}: ${d.message}` : d.message))
+        .join(' | ')
+      msg = `${baseMsg} ${formatted}`
+    }
+
+    throw new ApiError(msg, res.status, code, details)
   }
 
   return parsed as T

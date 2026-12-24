@@ -25,10 +25,10 @@ export function MediaLibraryView({
     setLoading(true)
     setError('')
     try {
-      const res = await apiRequest<{ assets: MediaAsset[] }>(
+      const res = await apiRequest<{ assets?: MediaAsset[]; media?: MediaAsset[] }>(
         `/api/admin/media?q=${encodeURIComponent(search.trim())}&category=${encodeURIComponent(category)}`
       )
-      setAssets(res.assets)
+      setAssets(res.assets || res.media || [])
     } catch (err) {
       setError((err as Error).message)
     } finally {

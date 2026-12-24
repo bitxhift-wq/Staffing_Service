@@ -65,10 +65,13 @@ adminResumesRouter.get(
         ? await fetchFrappePrivateFile(resume.frappe_file_url)
         : await getStorageAdapter().getPrivateObject(resume.storage_key)
 
+      const inlineRequested = req.query.inline === '1' || req.query.inline === 'true'
+      const isInlineSafe = inlineRequested && resume.mime_type === 'application/pdf'
+
       await recordAuditLog({
         actorId: req.admin!.id,
         actorEmail: req.admin!.email,
-        action: 'resumes.download',
+        action: isInlineSafe ? 'resumes.view' : 'resumes.download',
         resourceType: 'resume',
         resourceId: resume.id,
         ipAddress: req.ip || ''
@@ -76,7 +79,7 @@ adminResumesRouter.get(
 
       const safeName = sanitizeFilename(resume.original_filename)
       res.setHeader('Content-Type', resume.mime_type)
-      res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`)
+      res.setHeader('Content-Disposition', `${isInlineSafe ? 'inline' : 'attachment'}; filename="${safeName}"`)
       res.setHeader('X-Content-Type-Options', 'nosniff')
       res.setHeader('Cache-Control', 'private, no-store')
       res.send(data)

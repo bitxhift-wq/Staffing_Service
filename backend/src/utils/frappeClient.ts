@@ -262,7 +262,12 @@ export async function fetchFrappePrivateFile(
     throw new Error('Frappe CRM credentials are not configured.')
   }
   const normalized = fileUrl.trim()
-  if (!normalized || (!normalized.startsWith('/private/files/') && !normalized.startsWith('/files/'))) {
+  if (
+    !normalized ||
+    normalized.includes('..') ||
+    normalized.includes('\\') ||
+    (!normalized.startsWith('/private/files/') && !normalized.startsWith('/files/'))
+  ) {
     throw new Error('Invalid Frappe file path.')
   }
   const fetchImpl = cfg.fetchImpl || fetch

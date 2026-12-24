@@ -4,6 +4,7 @@ import { query } from '../../config/database.js'
 import { requireAuth, requireCsrf } from '../../middleware/auth.middleware.js'
 import { requirePermission } from '../../middleware/rbac.middleware.js'
 import { notFound } from '../../utils/errors.js'
+import { logger } from '../../utils/logger.js'
 import { slugify } from '../../utils/slug.js'
 import { recordAuditLog } from '../audit/audit.service.js'
 
@@ -36,7 +37,7 @@ publicCompatRouter.get('/blog', (_req, res) => {
 // GET /api/admin/dashboard (real Neon DB counts + recent audit logs matching DashboardData contract)
 adminCompatRouter.get('/dashboard', requireAuth, requirePermission('dashboard.read'), async (_req, res, next) => {
   try {
-    const [jobsRes, appsRes, usersRes, pagesRes, recentPagesRes, mediaRes, logsRes] = await Promise.all([
+    const [jobsRes, appsRes, usersRes, pagesRes, recentPagesRes, mediaRes, logsRes, enquiriesRes] = await Promise.all([
       query<{ total: string; published: string; draft: string }>(`
         SELECT
           COUNT(*)::text AS total,
@@ -96,7 +97,19 @@ adminCompatRouter.get('/dashboard', requireAuth, requirePermission('dashboard.re
         LEFT JOIN admin_users u ON u.id = a.actor_id
         ORDER BY a.created_at DESC
         LIMIT 10
-      `)
+      `),
+      query<{ total: string; pending: string }>(`
+        SELECT
+          COUNT(*)::text AS total,
+          COUNT(*) FILTER (WHERE status IN ('new', 'reviewing'))::text AS pending
+        FROM enquiries
+      `).catch((err: Error & { code?: string }) => {
+        logger.warn('Dashboard enquiries query failed (migration 003 may be pending)', {
+          pgCode: err?.code,
+          error: err?.message || String(err)
+        })
+        return { rows: [{ total: '0', pending: '0' }] }
+      })
     ])
 
     const totalPages = Number(pagesRes.rows[0]?.total || 0)
@@ -113,6 +126,8 @@ adminCompatRouter.get('/dashboard', requireAuth, requirePermission('dashboard.re
     const totalAdmins = Number(usersRes.rows[0]?.total || 0)
     const activeAdmins = Number(usersRes.rows[0]?.active || 0)
     const totalMedia = Number(mediaRes.rows[0]?.total || 0)
+    const totalEnquiries = Number(enquiriesRes.rows[0]?.total || 0)
+    const pendingEnquiries = Number(enquiriesRes.rows[0]?.pending || 0)
 
     const recentActivities = logsRes.rows.map((r) => ({
       ...r,
@@ -132,8 +147,8 @@ adminCompatRouter.get('/dashboard', requireAuth, requirePermission('dashboard.re
         publishedBlogPosts: 0,
         totalServices: 0,
         publishedServices: 0,
-        totalEnquiries: 0,
-        pendingEnquiries: 0,
+        totalEnquiries,
+        pendingEnquiries,
         totalAdmins,
         activeAdmins,
         totalMedia,
@@ -160,7 +175,9 @@ adminCompatRouter.get('/dashboard', requireAuth, requirePermission('dashboard.re
         newApplications: newApps,
         activeUsers: activeAdmins,
         totalPages,
-        totalMedia
+        totalMedia,
+        totalEnquiries,
+        pendingEnquiries
       },
       recentActivities,
       recentlyUpdatedPages
@@ -170,39 +187,127 @@ adminCompatRouter.get('/dashboard', requireAuth, requirePermission('dashboard.re
   }
 })
 
-// GET /api/admin/recruitment/dashboard
+// GET /api/admin/recruitment/dashboard (returns full contract expected by JobsManagementView & RecruitmentDashboardView)
 adminCompatRouter.get('/recruitment/dashboard', requireAuth, requirePermission('jobs.read'), async (_req, res, next) => {
   try {
-    const [jobsRes, appsRes, resumesRes] = await Promise.all([
-      query<{ total: string; published: string; draft: string; closed: string }>(`
+    const [jobsRes, appsRes, resumesRes, topJobsRes, byIndustryRes, recentAppsRes] = await Promise.all([
+      query<{
+        total: string
+        published: string
+        draft: string
+        pending_approval: string
+        closed: string
+        archived: string
+      }>(`
         SELECT
           COUNT(*)::text AS total,
           COUNT(*) FILTER (WHERE status = 'published')::text AS published,
           COUNT(*) FILTER (WHERE status = 'draft')::text AS draft,
-          COUNT(*) FILTER (WHERE status = 'closed')::text AS closed
+          COUNT(*) FILTER (WHERE status = 'pending_approval')::text AS pending_approval,
+          COUNT(*) FILTER (WHERE status = 'closed')::text AS closed,
+          COUNT(*) FILTER (WHERE status = 'archived')::text AS archived
         FROM jobs WHERE deleted_at IS NULL
       `),
-      query<{ total: string; new_count: string; shortlisted: string }>(`
+      query<{
+        total: string
+        new_count: string
+        screening: string
+        shortlisted: string
+        interview: string
+        offered: string
+        rejected: string
+        withdrawn: string
+      }>(`
         SELECT
           COUNT(*)::text AS total,
           COUNT(*) FILTER (WHERE status = 'new')::text AS new_count,
-          COUNT(*) FILTER (WHERE status = 'shortlisted')::text AS shortlisted
+          COUNT(*) FILTER (WHERE status = 'screening')::text AS screening,
+          COUNT(*) FILTER (WHERE status = 'shortlisted')::text AS shortlisted,
+          COUNT(*) FILTER (WHERE status = 'interview')::text AS interview,
+          COUNT(*) FILTER (WHERE status = 'offered')::text AS offered,
+          COUNT(*) FILTER (WHERE status = 'rejected')::text AS rejected,
+          COUNT(*) FILTER (WHERE status = 'withdrawn')::text AS withdrawn
         FROM applications
       `),
-      query<{ total: string }>('SELECT COUNT(*)::text AS total FROM resumes')
+      query<{ total: string }>('SELECT COUNT(*)::text AS total FROM resumes'),
+      query(`
+        SELECT j.id,
+               COALESCE(NULLIF(j.job_ref_id, ''), UPPER(SUBSTRING(j.id::text FROM 1 FOR 8))) AS job_ref_id,
+               j.title, j.location, j.status,
+               COUNT(a.id)::int AS applications_count
+        FROM jobs j
+        LEFT JOIN applications a ON a.job_id = j.id
+        WHERE j.deleted_at IS NULL
+        GROUP BY j.id
+        ORDER BY applications_count DESC, j.created_at DESC
+        LIMIT 6
+      `),
+      query(`
+        SELECT COALESCE(NULLIF(j.industry, ''), NULLIF(j.department, ''), 'Unspecified') AS industry,
+               COUNT(*)::int AS count
+        FROM jobs j
+        WHERE j.deleted_at IS NULL
+        GROUP BY 1
+        ORDER BY count DESC
+        LIMIT 8
+      `),
+      query(`
+        SELECT a.id,
+               UPPER(SUBSTRING(a.id::text FROM 1 FOR 8)) AS application_ref,
+               a.status, a.created_at,
+               c.full_name, c.email, a.experience AS total_experience,
+               j.title AS job_title
+        FROM applications a
+        JOIN candidates c ON c.id = a.candidate_id
+        LEFT JOIN jobs j ON j.id = a.job_id
+        ORDER BY a.created_at DESC
+        LIMIT 6
+      `)
     ])
 
+    const j = jobsRes.rows[0]
+    const a = appsRes.rows[0]
+    const totalResumes = Number(resumesRes.rows[0]?.total || 0)
+
+    const kpis = {
+      totalJobs: Number(j?.total || 0),
+      publishedJobs: Number(j?.published || 0),
+      draftJobs: Number(j?.draft || 0),
+      pendingApprovalJobs: Number(j?.pending_approval || 0),
+      closedJobs: Number(j?.closed || 0),
+      archivedJobs: Number(j?.archived || 0),
+      totalApplications: Number(a?.total || 0),
+      newApplications: Number(a?.new_count || 0),
+      shortlistedCount: Number(a?.shortlisted || 0),
+      interviewCount: Number(a?.interview || 0),
+      selectedCount: Number(a?.offered || 0),
+      totalResumes
+    }
+
     res.json({
+      kpis,
       counts: {
-        totalJobs: Number(jobsRes.rows[0]?.total || 0),
-        publishedJobs: Number(jobsRes.rows[0]?.published || 0),
-        draftJobs: Number(jobsRes.rows[0]?.draft || 0),
-        closedJobs: Number(jobsRes.rows[0]?.closed || 0),
-        totalApplications: Number(appsRes.rows[0]?.total || 0),
-        newApplications: Number(appsRes.rows[0]?.new_count || 0),
-        shortlistedApplications: Number(appsRes.rows[0]?.shortlisted || 0),
-        totalResumes: Number(resumesRes.rows[0]?.total || 0)
-      }
+        totalJobs: kpis.totalJobs,
+        publishedJobs: kpis.publishedJobs,
+        draftJobs: kpis.draftJobs,
+        closedJobs: kpis.closedJobs,
+        totalApplications: kpis.totalApplications,
+        newApplications: kpis.newApplications,
+        shortlistedApplications: kpis.shortlistedCount,
+        totalResumes
+      },
+      applicationFunnel: [
+        { status: 'New', count: Number(a?.new_count || 0) },
+        { status: 'Screening', count: Number(a?.screening || 0) },
+        { status: 'Shortlisted', count: Number(a?.shortlisted || 0) },
+        { status: 'Interview', count: Number(a?.interview || 0) },
+        { status: 'Selected', count: Number(a?.offered || 0) },
+        { status: 'Rejected', count: Number(a?.rejected || 0) },
+        { status: 'Withdrawn', count: Number(a?.withdrawn || 0) }
+      ],
+      topJobs: topJobsRes.rows,
+      byIndustry: byIndustryRes.rows,
+      recentApplications: recentAppsRes.rows
     })
   } catch (err) {
     next(err)

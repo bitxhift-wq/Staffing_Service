@@ -32,8 +32,19 @@ services:
         value: smrikaam_session
       - key: SESSION_TTL_HOURS
         value: "12"
+      # Use Cloudflare R2 for durable private resume storage in production (ephemeral local disk wipes on redeploy)
       - key: STORAGE_DRIVER
-        value: local
+        value: r2
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_BUCKET_NAME
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
       - key: FRAPPE_CRM_BASE_URL
         value: https://smrikaam-crm.nvi.frappe.cloud
       - key: FRAPPE_SYNC_ENABLED

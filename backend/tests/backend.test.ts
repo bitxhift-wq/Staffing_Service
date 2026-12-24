@@ -4,6 +4,7 @@ import fs from 'node:fs/promises'
 import request from 'supertest'
 import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
+import { setPoolForTests } from '../src/config/database.js'
 import { loadEnv } from '../src/config/env.js'
 import { hashPassword, safeEqualString, verifyPassword } from '../src/utils/crypto.js'
 import { LocalStorageAdapter, R2StorageAdapter, validateMediaFile, validateResumeFile } from '../src/utils/storage.js'
@@ -35,22 +36,36 @@ describe('Environment & CORS config', () => {
   })
 
   it('blocks unauthorized CORS origins and allows production origins', async () => {
-    const app = createApp()
+    // Verify default production CORS policy independently of local dev .env overrides
+    const prodEnv = loadEnv({
+      NODE_ENV: 'production',
+      DATABASE_URL: 'postgresql://user:pass@localhost:5432/prod_check',
+      SESSION_SECRET: 'test-only-production-secret-minimum-32-chars'
+    })
+    const prodApp = createApp({ allowedOrigins: prodEnv.allowedOrigins })
 
-    const blocked = await request(app)
+    const blocked = await request(prodApp)
       .options('/api/health')
       .set('Origin', 'https://evil.example.com')
       .set('Access-Control-Request-Method', 'GET')
     expect(blocked.status).toBe(403)
     expect(blocked.body.code).toBe('CORS_FORBIDDEN')
 
-    const allowed = await request(app)
+    const allowed = await request(prodApp)
       .options('/api/health')
       .set('Origin', 'https://www.smrikaamworkforce.com')
       .set('Access-Control-Request-Method', 'GET')
     expect(allowed.status).toBe(204)
     expect(allowed.headers['access-control-allow-origin']).toBe('https://www.smrikaamworkforce.com')
     expect(allowed.headers['access-control-allow-credentials']).toBe('true')
+
+    // Production must NOT auto-allow localhost dev origins
+    const blockedLocalInProd = await request(prodApp)
+      .options('/api/health')
+      .set('Origin', 'http://localhost:5173')
+      .set('Access-Control-Request-Method', 'GET')
+    expect(blockedLocalInProd.status).toBe(403)
+    expect(blockedLocalInProd.body.code).toBe('CORS_FORBIDDEN')
   })
 })
 
@@ -99,7 +114,7 @@ describe('HTTP API security & health checks', () => {
     if (process.env.DATABASE_URL) {
       const setup = await request(app).get('/api/admin/auth/setup-status')
       expect(setup.status).toBe(200)
-      expect(setup.body.needsSetup).toBe(false)
+      expect(typeof setup.body.needsSetup).toBe('boolean')
 
       const jobs = await request(app).get('/api/public/jobs')
       expect(jobs.status).toBe(200)
@@ -108,6 +123,26 @@ describe('HTTP API security & health checks', () => {
       const boot = await request(app).get('/api/public/bootstrap')
       expect(boot.status).toBe(200)
       expect(Array.isArray(boot.body.pages)).toBe(true)
+    }
+  })
+
+  it('reports /api/admin/auth/setup-status accurately for empty and bootstrapped databases', async () => {
+    try {
+      setPoolForTests({
+        query: async () => ({ rows: [{ n: '0' }] })
+      } as never)
+      const emptyRes = await request(app).get('/api/admin/auth/setup-status')
+      expect(emptyRes.status).toBe(200)
+      expect(emptyRes.body).toEqual({ needsSetup: true, setupTokenRequired: false })
+
+      setPoolForTests({
+        query: async () => ({ rows: [{ n: '1' }] })
+      } as never)
+      const seededRes = await request(app).get('/api/admin/auth/setup-status')
+      expect(seededRes.status).toBe(200)
+      expect(seededRes.body).toEqual({ needsSetup: false, setupTokenRequired: false })
+    } finally {
+      setPoolForTests(null)
     }
   })
 

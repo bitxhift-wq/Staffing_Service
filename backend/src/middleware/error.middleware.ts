@@ -67,6 +67,22 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return
   }
 
+  // Handle pending database migrations (missing table/column) without leaking SQL details
+  if (e.code === '42P01' || e.code === '42703') {
+    logger.error('Database schema mismatch — migration may be pending', {
+      requestId: req.requestId,
+      method: req.method,
+      path: req.path,
+      pgCode: e.code,
+      error: e?.message || String(err)
+    })
+    res.status(503).json({
+      error: 'Database schema is out of date. Please apply pending migrations.',
+      code: 'SCHEMA_MIGRATION_REQUIRED'
+    })
+    return
+  }
+
   logger.error('Unhandled request error', {
     requestId: req.requestId,
     method: req.method,
