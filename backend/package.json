@@ -10,10 +10,11 @@
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "start": "node dist/server.js",
+    "start": "node dist/src/server.js",
     "migrate": "tsx database/migrate.ts",
     "seed": "tsx database/seed.ts",
     "bootstrap:admin": "tsx database/bootstrap-admin.ts",
+    "reset:admin-password": "tsx database/reset-admin-password.ts",
     "test": "vitest run",
     "test:watch": "vitest"
   },
