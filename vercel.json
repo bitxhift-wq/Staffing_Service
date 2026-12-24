@@ -6,14 +6,13 @@
   "cleanUrls": true,
   "trailingSlash": false,
   "rewrites": [
-    { "source": "/admin", "destination": "/index.html" },
-    { "source": "/admin/:path*", "destination": "/index.html" },
-    { "source": "/careers", "destination": "/careers/index.html" },
-    { "source": "/careers/:slug", "destination": "/index.html" },
-    { "source": "/blog", "destination": "/index.html" },
-    { "source": "/blog/:slug", "destination": "/index.html" },
-    { "source": "/pages/:slug", "destination": "/index.html" },
-    { "source": "/preview/:path*", "destination": "/index.html" }
+    { "source": "/admin", "destination": "/" },
+    { "source": "/admin/:path*", "destination": "/" },
+    { "source": "/careers/:slug", "destination": "/" },
+    { "source": "/blog", "destination": "/" },
+    { "source": "/blog/:slug", "destination": "/" },
+    { "source": "/pages/:slug", "destination": "/" },
+    { "source": "/preview/:path*", "destination": "/" }
   ],
   "headers": [
     {
