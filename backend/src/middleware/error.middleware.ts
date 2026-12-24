@@ -1,0 +1,81 @@
+import type { NextFunction, Request, Response } from 'express'
+import { ZodError } from 'zod'
+import multer from 'multer'
+import { env } from '../config/env.js'
+import { AppError } from '../utils/errors.js'
+import { logger } from '../utils/logger.js'
+
+export function notFoundHandler(_req: Request, res: Response): void {
+  res.status(404).json({
+    error: 'API endpoint not found.',
+    code: 'NOT_FOUND'
+  })
+}
+
+export function errorHandler(err: unknown, req: Request, res: Response, _next: NextFunction): void {
+  if (err instanceof AppError) {
+    res.status(err.statusCode).json({
+      error: err.message,
+      code: err.code,
+      ...(err.details ? { details: err.details } : {})
+    })
+    return
+  }
+
+  if (err instanceof ZodError) {
+    res.status(400).json({
+      error: 'Validation failed.',
+      code: 'VALIDATION_ERROR',
+      details: err.issues.map((i) => ({ path: i.path.join('.'), message: i.message }))
+    })
+    return
+  }
+
+  if (err instanceof multer.MulterError) {
+    const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400
+    res.status(status).json({
+      error: err.code === 'LIMIT_FILE_SIZE' ? 'Uploaded file exceeds maximum allowed size.' : err.message,
+      code: err.code
+    })
+    return
+  }
+
+  const e = err as Error & { statusCode?: number; code?: string }
+  if (e.code === 'CORS_FORBIDDEN') {
+    res.status(403).json({
+      error: 'Origin not allowed by CORS policy.',
+      code: 'CORS_FORBIDDEN'
+    })
+    return
+  }
+
+  // Handle PostgreSQL unique violation cleanly
+  if (e.code === '23505') {
+    res.status(409).json({
+      error: 'A record with that unique value already exists.',
+      code: 'DUPLICATE_RECORD'
+    })
+    return
+  }
+
+  // Handle invalid UUID syntax
+  if (e.code === '22P02') {
+    res.status(400).json({
+      error: 'Invalid identifier format.',
+      code: 'INVALID_ID'
+    })
+    return
+  }
+
+  logger.error('Unhandled request error', {
+    requestId: req.requestId,
+    method: req.method,
+    path: req.path,
+    error: e?.message || String(err)
+  })
+
+  res.status(500).json({
+    error: env.isProduction ? 'Internal server error.' : e?.message || 'Internal server error.',
+    code: 'INTERNAL_ERROR'
+  })
+}

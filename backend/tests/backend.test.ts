@@ -1,0 +1,124 @@
+import os from 'node:os'
+import path from 'node:path'
+import fs from 'node:fs/promises'
+import request from 'supertest'
+import { describe, expect, it } from 'vitest'
+import { createApp } from '../src/app.js'
+import { loadEnv } from '../src/config/env.js'
+import { hashPassword, safeEqualString, verifyPassword } from '../src/utils/crypto.js'
+import { LocalStorageAdapter, validateMediaFile, validateResumeFile } from '../src/utils/storage.js'
+import { slugify } from '../src/utils/slug.js'
+
+describe('Crypto & password security', () => {
+  it('hashes and verifies passwords with scrypt and rejects wrong passwords', async () => {
+    const hash = await hashPassword('StrongPass!2026')
+    expect(hash.startsWith('scrypt:')).toBe(true)
+    expect(await verifyPassword('StrongPass!2026', hash)).toBe(true)
+    expect(await verifyPassword('WrongPassword', hash)).toBe(false)
+    expect(await verifyPassword('anything', 'invalid-hash')).toBe(false)
+  })
+
+  it('compares tokens in constant time', () => {
+    expect(safeEqualString('abc123', 'abc123')).toBe(true)
+    expect(safeEqualString('abc123', 'abc124')).toBe(false)
+    expect(safeEqualString('short', 'longer')).toBe(false)
+  })
+})
+
+describe('Environment & CORS config', () => {
+  it('enables SSL automatically for Neon DATABASE_URL', () => {
+    const parsed = loadEnv({
+      NODE_ENV: 'development',
+      DATABASE_URL: 'postgresql://user:pass@ep-cool-pooler.neon.tech/neondb?sslmode=require'
+    })
+    expect(parsed.useSsl).toBe(true)
+  })
+
+  it('blocks unauthorized CORS origins and allows production origins', async () => {
+    const app = createApp()
+
+    const blocked = await request(app)
+      .options('/api/health')
+      .set('Origin', 'https://evil.example.com')
+      .set('Access-Control-Request-Method', 'GET')
+    expect(blocked.status).toBe(403)
+    expect(blocked.body.code).toBe('CORS_FORBIDDEN')
+
+    const allowed = await request(app)
+      .options('/api/health')
+      .set('Origin', 'https://www.smrikaamworkforce.com')
+      .set('Access-Control-Request-Method', 'GET')
+    expect(allowed.status).toBe(204)
+    expect(allowed.headers['access-control-allow-origin']).toBe('https://www.smrikaamworkforce.com')
+    expect(allowed.headers['access-control-allow-credentials']).toBe('true')
+  })
+})
+
+describe('HTTP API security & health checks', () => {
+  const app = createApp()
+
+  it('returns 503 safely on /api/health when DATABASE_URL is unset and never leaks secrets', async () => {
+    const res = await request(app).get('/api/health')
+    expect(res.status).toBe(503)
+    expect(res.body.ok).toBe(false)
+    expect(res.body.database).toBe('unavailable')
+    expect(res.headers['x-content-type-options']).toBe('nosniff')
+    expect(res.headers['x-powered-by']).toBeUndefined()
+    expect(JSON.stringify(res.body)).not.toContain('DATABASE_URL')
+  })
+
+  it('rejects unauthenticated access to protected admin and private resume endpoints', async () => {
+    expect((await request(app).get('/api/admin/auth/me')).status).toBe(401)
+    expect((await request(app).get('/api/admin/jobs')).status).toBe(401)
+    expect((await request(app).get('/api/admin/applications')).status).toBe(401)
+    expect((await request(app).get('/api/admin/users')).status).toBe(401)
+    expect((await request(app).get('/api/admin/resumes/00000000-0000-0000-0000-000000000000/download')).status).toBe(401)
+    expect((await request(app).get('/api/admin/audit-logs')).status).toBe(401)
+  })
+
+  it('returns 404 JSON for unknown API routes', async () => {
+    const res = await request(app).get('/api/does-not-exist')
+    expect(res.status).toBe(404)
+    expect(res.body.code).toBe('NOT_FOUND')
+  })
+})
+
+describe('Storage validation & path-traversal protection', () => {
+  it('validates allowed resume and media file types', () => {
+    expect(() =>
+      validateResumeFile({ originalname: 'cv.pdf', mimetype: 'application/pdf', buffer: Buffer.from('%PDF-1.4') })
+    ).not.toThrow()
+    expect(() =>
+      validateResumeFile({ originalname: 'shell.exe', mimetype: 'application/octet-stream', buffer: Buffer.from('MZ') })
+    ).toThrow()
+    expect(() =>
+      validateMediaFile({ originalname: 'banner.png', mimetype: 'image/png', buffer: Buffer.from('png') })
+    ).not.toThrow()
+    expect(() =>
+      validateMediaFile({ originalname: 'hack.js', mimetype: 'application/javascript', buffer: Buffer.from('alert(1)') })
+    ).toThrow()
+  })
+
+  it('stores and retrieves private resumes safely and blocks path traversal', async () => {
+    const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'smrikaam-storage-'))
+    try {
+      const adapter = new LocalStorageAdapter(path.join(tmpRoot, 'media'), path.join(tmpRoot, 'resumes'))
+      const stored = await adapter.putPrivateObject({
+        originalFilename: '../../evil resume.pdf',
+        mimeType: 'application/pdf',
+        data: Buffer.from('test-resume-bytes')
+      })
+      expect(stored.storageKey.startsWith('resumes/')).toBe(true)
+      const readBack = await adapter.getPrivateObject(stored.storageKey)
+      expect(readBack.toString()).toBe('test-resume-bytes')
+      await expect(adapter.getPrivateObject('../../etc/passwd')).rejects.toThrow()
+      await adapter.deletePrivateObject(stored.storageKey)
+    } finally {
+      await fs.rm(tmpRoot, { recursive: true, force: true })
+    }
+  })
+
+  it('generates clean URL slugs', () => {
+    expect(slugify('Senior Full-Stack Engineer (React / Node.js)')).toBe('senior-full-stack-engineer-react-node-js')
+  })
+})
