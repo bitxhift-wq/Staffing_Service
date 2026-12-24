@@ -400,8 +400,8 @@ const handleJobStatusChange = async (
     const result = await query(
       `
       UPDATE jobs
-      SET status = $1,
-          published_at = CASE WHEN $1 = 'published' THEN COALESCE(published_at, NOW()) ELSE published_at END,
+      SET status = $1::varchar,
+          published_at = CASE WHEN $1::text = 'published' THEN COALESCE(published_at, NOW()) ELSE published_at END,
           updated_by = $2
       WHERE id = $3 AND deleted_at IS NULL
       RETURNING id, status, published_at AS "publishedAt"
