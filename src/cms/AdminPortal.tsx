@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import './admin.css'
 import { apiRequest, setCsrfToken } from './api'
+import { getApiBaseUrl } from './apiUrl'
 import { DashboardView } from './modules/DashboardView'
 import { PagesAndBuilderView } from './modules/PagesAndBuilderView'
 import { HeaderFooterView } from './modules/HeaderFooterView'
@@ -236,8 +237,14 @@ export function AdminPortal() {
         setSetupTokenRequired(status.setupTokenRequired)
         setAuthError('')
       } catch {
+        const isDev = typeof import.meta !== 'undefined' && Boolean(import.meta.env?.DEV)
+        const base = getApiBaseUrl()
         setAuthError(
-          'Cannot reach the CMS backend API (port 4000). Start it with "npm run dev:server" and refresh this page.'
+          isDev
+            ? 'Cannot reach the CMS backend API (port 4000). Start it with "npm run dev:server" and refresh this page.'
+            : base
+              ? `Cannot reach the CMS backend API at ${base}. Verify that the backend service is running and reachable over HTTPS.`
+              : 'The CMS backend API is not configured or reachable in this environment. Set VITE_API_BASE_URL to your deployed HTTPS API origin (for example, https://api.smrikaamworkforce.com) and redeploy.'
         )
       }
     } finally {
