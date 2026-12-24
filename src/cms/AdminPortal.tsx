@@ -101,7 +101,7 @@ const SIDEBAR_ITEMS: NavDef[] = [
     label: 'Contact Enquiries',
     group: 'Operations & Growth',
     subtitle: 'Track client hiring enquiries, shortlist requests, and CRM sync status.',
-    requiredPerm: 'enquiries.read'
+    requiredPerm: 'dashboard.read'
   },
   {
     id: 'seo',
@@ -760,13 +760,13 @@ export function AdminPortal() {
                       <span className="cms-mono">→</span>
                     </button>
                   )}
-                  {hasPerm('pages.read') && (
+                  {hasPerm('cms.read') && (
                     <button type="button" className="cms-dropdown-item" onClick={() => navigateModule('pages')}>
                       <span>Manage Website Pages</span>
                       <span className="cms-mono">→</span>
                     </button>
                   )}
-                  {hasPerm('enquiries.read') && (
+                  {hasPerm('dashboard.read') && (
                     <button type="button" className="cms-dropdown-item" onClick={() => navigateModule('enquiries')}>
                       <span>Review Enquiries</span>
                       <span className="cms-mono">→</span>
