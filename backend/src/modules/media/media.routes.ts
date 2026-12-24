@@ -42,8 +42,11 @@ adminMediaRouter.get('/', requireAuth, requirePermission('media.read'), async (_
     const result = await query(
       `
       SELECT id, storage_driver AS "storageDriver", public_url AS "publicUrl",
-             original_filename AS "originalFilename", mime_type AS "mimeType",
-             size_bytes AS "sizeBytes", alt_text AS "altText", created_at AS "createdAt"
+             original_filename AS "originalFilename", original_filename AS "originalName",
+             mime_type AS "mimeType",
+             size_bytes AS "sizeBytes", size_bytes AS "fileSize",
+             'general' AS category,
+             alt_text AS "altText", created_at AS "createdAt"
       FROM media_assets
       ORDER BY created_at DESC
       `

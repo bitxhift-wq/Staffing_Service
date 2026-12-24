@@ -14,8 +14,9 @@ auditRouter.get('/', requireAuth, requirePermission('audit.read'), async (req, r
       typeof req.query.resourceType === 'string' && req.query.resourceType.trim()
         ? req.query.resourceType.trim()
         : undefined
+    const q = typeof req.query.q === 'string' && req.query.q.trim() ? req.query.q.trim() : undefined
 
-    const result = await listAuditLogs({ page, pageSize, action, resourceType })
+    const result = await listAuditLogs({ page, pageSize, action, resourceType, q })
     res.json(result)
   } catch (err) {
     next(err)

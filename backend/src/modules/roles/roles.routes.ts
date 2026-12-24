@@ -9,8 +9,11 @@ import { recordAuditLog } from '../audit/audit.service.js'
 export const rolesRouter = Router()
 
 const UpdateRolePermissionsSchema = z.object({
-  permissionCodes: z.array(z.string().trim().min(1))
-})
+  permissionCodes: z.array(z.string().trim().min(1)).optional(),
+  permissions: z.array(z.string().trim().min(1)).optional()
+}).transform((d) => ({
+  permissionCodes: Array.from(new Set(d.permissionCodes ?? d.permissions ?? []))
+}))
 
 rolesRouter.get('/', requireAuth, requirePermission('roles.read'), async (_req, res, next) => {
   try {
@@ -18,6 +21,7 @@ rolesRouter.get('/', requireAuth, requirePermission('roles.read'), async (_req, 
       `
       SELECT
         r.id, r.slug, r.name, r.description, r.is_system AS "isSystem",
+        (SELECT COUNT(*)::int FROM admin_user_roles aur WHERE aur.role_id = r.id) AS "userCount",
         COALESCE(ARRAY_AGG(p.code ORDER BY p.code) FILTER (WHERE p.code IS NOT NULL), ARRAY[]::text[]) AS permissions
       FROM roles r
       LEFT JOIN role_permissions rp ON rp.role_id = r.id

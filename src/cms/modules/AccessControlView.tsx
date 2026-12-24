@@ -275,7 +275,7 @@ export function UsersView({
                     <select
                       className="cms-select"
                       value={newUser.roleId}
-                      onChange={(e) => setNewUser({ ...newUser, roleId: Number(e.target.value) })}
+                      onChange={(e) => setNewUser({ ...newUser, roleId: e.target.value })}
                     >
                       {roles.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -294,7 +294,7 @@ export function UsersView({
                     />
                   </div>
                   <div className="cms-field cms-field-full">
-                    <label>Temporary Password * (min 10 chars, upper, lower, digit, symbol)</label>
+                    <label>Temporary Password * (min 12 characters)</label>
                     <input
                       type="password"
                       className="cms-input"
@@ -357,7 +357,7 @@ export function UsersView({
                     <select
                       className="cms-select"
                       value={editingUser.roleId}
-                      onChange={(e) => setEditingUser({ ...editingUser, roleId: Number(e.target.value) })}
+                      onChange={(e) => setEditingUser({ ...editingUser, roleId: e.target.value })}
                     >
                       {roles.map((r) => (
                         <option key={r.id} value={r.id}>
@@ -403,7 +403,7 @@ export function UsersView({
                   Setting a new password will immediately revoke all active sessions for <strong>{resetTarget.email}</strong>.
                 </p>
                 <div className="cms-field">
-                  <label>New Password * (min 10 chars, upper, lower, digit, symbol)</label>
+                  <label>New Password * (min 12 characters)</label>
                   <input
                     type="password"
                     className="cms-input"
@@ -673,7 +673,7 @@ export function AuditLogsView() {
               {logs.map((log) => (
                 <tr key={log.id}>
                   <td style={{ fontSize: 12, color: '#64748b', whiteSpace: 'nowrap' }}>
-                    {log.createdAt.slice(0, 19).replace('T', ' ')}
+                    {String(log.createdAt || '').slice(0, 19).replace('T', ' ') || '—'}
                   </td>
                   <td>
                     <div style={{ fontWeight: 600 }}>{log.actorName}</div>

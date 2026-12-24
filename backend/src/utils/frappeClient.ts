@@ -54,7 +54,9 @@ function getDefaultConfig(): FrappeClientConfig {
 }
 
 export function isFrappeConfigured(cfg: FrappeClientConfig = getDefaultConfig()): boolean {
-  return Boolean(cfg.baseUrl && cfg.apiKey && cfg.apiSecret)
+  if (!cfg.baseUrl || !cfg.apiKey || !cfg.apiSecret) return false
+  if (env.isProduction && !/^https:\/\//i.test(cfg.baseUrl)) return false
+  return true
 }
 
 function redactErrorMessage(msg: string, cfg: FrappeClientConfig): string {
