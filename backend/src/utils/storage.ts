@@ -284,12 +284,6 @@ export function getStorageAdapter(): StorageAdapter {
         bucketName: env.R2_BUCKET_NAME,
         publicBaseUrl: env.R2_PUBLIC_BASE_URL
       })
-    } else if (process.env.VERCEL) {
-      throw new AppError(
-        503,
-        'Cloudflare R2 object storage is required on Vercel serverless deployments. Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME.',
-        'R2_NOT_CONFIGURED'
-      )
     } else {
       activeAdapter = new LocalStorageAdapter()
     }

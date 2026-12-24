@@ -15,10 +15,9 @@ export function createPool(connectionString = env.DATABASE_URL): pg.Pool {
 
   const created = new Pool({
     connectionString,
-    max: process.env.VERCEL ? Math.min(env.DB_POOL_MAX, 5) : env.DB_POOL_MAX,
-    idleTimeoutMillis: process.env.VERCEL ? 10_000 : env.DB_IDLE_TIMEOUT_MS,
+    max: env.DB_POOL_MAX,
+    idleTimeoutMillis: env.DB_IDLE_TIMEOUT_MS,
     connectionTimeoutMillis: env.DB_CONNECTION_TIMEOUT_MS,
-    allowExitOnIdle: Boolean(process.env.VERCEL),
     ssl: env.useSsl ? { rejectUnauthorized: true } : undefined
   })
 
