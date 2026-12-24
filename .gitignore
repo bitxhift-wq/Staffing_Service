@@ -1,6 +1,10 @@
 .vercel
 .env*
 
+data/
 dist/
+dist-ssr/
 node_modules/
 *.tsbuildinfo
+data/
+uploads/

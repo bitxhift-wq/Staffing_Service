@@ -30,8 +30,22 @@ export default defineConfig(({ mode }) => ({
   server: {
     port: 5173,
     host: '127.0.0.1',
+    proxy: {
+      '/api': {
+        target: process.env.CMS_API_TARGET || 'http://127.0.0.1:4000',
+        changeOrigin: true
+      },
+      '/sitemap.xml': {
+        target: process.env.CMS_API_TARGET || 'http://127.0.0.1:4000',
+        changeOrigin: true
+      },
+      '/robots.txt': {
+        target: process.env.CMS_API_TARGET || 'http://127.0.0.1:4000',
+        changeOrigin: true
+      }
+    },
     watch: {
-      ignored: ['**/.tmp-*/**', '**/test-artifacts/**', '**/*.png', '**/*.jpg']
+      ignored: ['**/.tmp-*/**', '**/test-artifacts/**', '**/data/**', '**/*.png', '**/*.jpg']
     }
   }
 }))

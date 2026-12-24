@@ -28,6 +28,14 @@ import {
   getTalentShortlistEndpoint,
   parseFrappeCrmResponse
 } from './crm'
+import { PublicCmsProvider, usePublicCms } from './cms/PublicContext'
+import { apiUrl } from './cms/apiUrl'
+import { BlogArticlePage, BlogIndexPage, CustomCmsPage } from './cms/PublicBlogAndPages'
+import { JobDetailPage } from './cms/JobDetailPage'
+
+const AdminPortal = React.lazy(() =>
+  import('./cms/AdminPortal').then((m) => ({ default: m.AdminPortal }))
+)
 
 export { SEO_HEAD_START, SEO_HEAD_END, renderRobotsTxt, renderSitemapXml } from './seo'
 
@@ -326,12 +334,28 @@ export function ScrollToTop() {
  */
 export function SEOManager() {
   const { pathname } = useLocation()
+  const { data: cmsData } = usePublicCms()
 
   useEffect(() => {
     if (typeof document === 'undefined') return
+    if (pathname.startsWith('/admin')) return
 
-    const meta = getPageMeta(pathname)
+    const baseMeta = getPageMeta(pathname)
+    const norm = pathname.replace(/\/+$/, '') || '/'
+    const isHome = norm === '/' || norm === '/IT-staffing-services-in-Coimbatore'
+    const isCareers = norm === '/careers'
+
+    const pageOverride = isHome ? cmsData?.homePage : isCareers ? cmsData?.careersPage : undefined
+    const meta = {
+      title: pageOverride?.metaTitle || (isHome ? cmsData?.seoDefaults?.defaultMetaTitle : '') || baseMeta.title,
+      description:
+        pageOverride?.metaDescription ||
+        (isHome ? cmsData?.seoDefaults?.defaultMetaDescription : '') ||
+        baseMeta.description
+    }
     const canonicalUrl = getCanonicalUrl(SITE_URL, pathname)
+    const ogImage = pageOverride?.ogImage || cmsData?.seoDefaults?.defaultOgImage || OG_IMAGE_PATH
+    const fullOgImage = ogImage.startsWith('http') ? ogImage : `${SITE_URL}${ogImage}`
 
     const upsertMeta = (attr: 'name' | 'property', key: string, content: string) => {
       let tag = document.querySelector(`meta[${attr}="${key}"]`)
@@ -355,13 +379,19 @@ export function SEOManager() {
     canonical.setAttribute('href', canonicalUrl)
 
     upsertMeta('property', 'og:url', canonicalUrl)
-    upsertMeta('property', 'og:title', meta.title)
-    upsertMeta('property', 'og:description', meta.description)
-    upsertMeta('property', 'og:image', OG_IMAGE_URL)
+    upsertMeta('property', 'og:title', pageOverride?.ogTitle || meta.title)
+    upsertMeta('property', 'og:description', pageOverride?.ogDescription || meta.description)
+    upsertMeta('property', 'og:image', fullOgImage)
     upsertMeta('property', 'og:image:alt', OG_IMAGE_ALT)
+    if (pageOverride?.robots || cmsData?.seoDefaults?.robotsDirective) {
+      upsertMeta('name', 'robots', pageOverride?.robots || cmsData?.seoDefaults?.robotsDirective || 'index, follow')
+    }
+    if (pageOverride?.metaKeywords || cmsData?.seoDefaults?.defaultKeywords) {
+      upsertMeta('name', 'keywords', pageOverride?.metaKeywords || cmsData?.seoDefaults?.defaultKeywords || '')
+    }
     upsertMeta('name', 'twitter:title', meta.title)
     upsertMeta('name', 'twitter:description', meta.description)
-    upsertMeta('name', 'twitter:image', OG_IMAGE_URL)
+    upsertMeta('name', 'twitter:image', fullOgImage)
     upsertMeta('name', 'twitter:image:alt', OG_IMAGE_ALT)
 
     // Single JSON-LD block (remove legacy ids from earlier brand versions)
@@ -378,7 +408,7 @@ export function SEOManager() {
       document.head.appendChild(script)
     }
     script.textContent = serializeJsonLd(buildSchemaGraph(SITE_URL, pathname))
-  }, [pathname])
+  }, [pathname, cmsData])
 
   return null
 }
@@ -400,8 +430,18 @@ export function Header({
   setMobileMenuOpen: (open: boolean) => void
 }) {
   const currentActive = activeSection || 'hero'
+  const { data: cmsData } = usePublicCms()
+  const navigate = useNavigate()
+  const hf = cmsData?.headerFooter
+  const navItems = cmsData?.navigationMenus?.headerItems?.filter((item) => item.isVisible)
 
-  const handleLink = (e: React.MouseEvent, targetId: string) => {
+  const handleLink = (e: React.MouseEvent, targetId: string, href?: string) => {
+    if (href && href.startsWith('/') && !href.startsWith('/#')) {
+      e.preventDefault()
+      setMobileMenuOpen(false)
+      navigate(href)
+      return
+    }
     if (onNavClick) {
       onNavClick(e, targetId)
     } else {
@@ -428,11 +468,11 @@ export function Header({
           href="#hero"
           className="talento-brand"
           onClick={(e) => handleLink(e, 'hero')}
-          aria-label="SMRIKAAM WORKFORCE — BRIDGING TALENT AND OPPORTUNITY"
+          aria-label={hf?.logoAlt || 'SMRIKAAM WORKFORCE — BRIDGING TALENT AND OPPORTUNITY'}
         >
           <img
-            src="/assets/smrikaam-workforce-combined-logo.png"
-            alt="SMRIKAAM WORKFORCE — BRIDGING TALENT AND OPPORTUNITY"
+            src={hf?.logoUrl || '/assets/smrikaam-workforce-combined-logo.png'}
+            alt={hf?.logoAlt || 'SMRIKAAM WORKFORCE — BRIDGING TALENT AND OPPORTUNITY'}
             className="header-brand-logo"
             width="1013"
             height="76"
@@ -444,83 +484,102 @@ export function Header({
         <div className="talento-header-divider" aria-hidden="true"></div>
 
         <nav className="talento-nav" aria-label="Main Navigation">
-          <a
-            href="#staffing-models"
-            className={currentActive === 'staffing-models' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'staffing-models')}
-          >
-            STAFFING MODELS
-          </a>
-          <a
-            href="#permanent-placement"
-            className={currentActive === 'permanent-placement' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'permanent-placement')}
-          >
-            PERMANENT PLACEMENT
-          </a>
-          <a
-            href="#executive-search"
-            className={currentActive === 'executive-search' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'executive-search')}
-          >
-            EXECUTIVE SEARCH
-          </a>
-          <a
-            href="#practice-areas"
-            className={currentActive === 'practice-areas' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'practice-areas')}
-          >
-            PRACTICE AREAS
-          </a>
-          <a
-            href="#key-job-functions"
-            className={currentActive === 'key-job-functions' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'key-job-functions')}
-          >
-            JOB FUNCTIONS
-          </a>
-          <a
-            href="#offshore-teams"
-            className={currentActive === 'offshore-teams' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'offshore-teams')}
-          >
-            OFFSHORE TEAMS
-          </a>
-          <a
-            href="#payroll"
-            className={currentActive === 'payroll' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'payroll')}
-          >
-            PAYROLL
-          </a>
-          <a
-            href="#locations"
-            className={currentActive === 'locations' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'locations')}
-          >
-            LOCATIONS
-          </a>
-          <a
-            href="#faq"
-            className={currentActive === 'faq' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'faq')}
-          >
-            FAQ
-          </a>
-          <a
-            href="/careers"
-            className={currentActive === 'careers' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'careers')}
-          >
-            CAREERS
-          </a>
-          <a
-            href="#contact"
-            className={currentActive === 'contact' ? 'active' : ''}
-            onClick={(e) => handleLink(e, 'final-cta')}
-          >
-            CONTACT
-          </a>
+          {navItems && navItems.length > 0 ? (
+            navItems.map((item) => {
+              const targetKey = item.target || item.href.replace(/^\/?#/, '')
+              const isRoute = item.href.startsWith('/') && !item.href.startsWith('/#')
+              return (
+                <a
+                  key={item.id}
+                  href={item.href}
+                  className={currentActive === targetKey ? 'active' : ''}
+                  onClick={(e) => handleLink(e, targetKey, isRoute ? item.href : undefined)}
+                >
+                  {item.label}
+                </a>
+              )
+            })
+          ) : (
+            <>
+              <a
+                href="#staffing-models"
+                className={currentActive === 'staffing-models' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'staffing-models')}
+              >
+                STAFFING MODELS
+              </a>
+              <a
+                href="#permanent-placement"
+                className={currentActive === 'permanent-placement' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'permanent-placement')}
+              >
+                PERMANENT PLACEMENT
+              </a>
+              <a
+                href="#executive-search"
+                className={currentActive === 'executive-search' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'executive-search')}
+              >
+                EXECUTIVE SEARCH
+              </a>
+              <a
+                href="#practice-areas"
+                className={currentActive === 'practice-areas' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'practice-areas')}
+              >
+                PRACTICE AREAS
+              </a>
+              <a
+                href="#key-job-functions"
+                className={currentActive === 'key-job-functions' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'key-job-functions')}
+              >
+                JOB FUNCTIONS
+              </a>
+              <a
+                href="#offshore-teams"
+                className={currentActive === 'offshore-teams' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'offshore-teams')}
+              >
+                OFFSHORE TEAMS
+              </a>
+              <a
+                href="#payroll"
+                className={currentActive === 'payroll' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'payroll')}
+              >
+                PAYROLL
+              </a>
+              <a
+                href="#locations"
+                className={currentActive === 'locations' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'locations')}
+              >
+                LOCATIONS
+              </a>
+              <a
+                href="#faq"
+                className={currentActive === 'faq' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'faq')}
+              >
+                FAQ
+              </a>
+              <a
+                href="/careers"
+                className={currentActive === 'careers' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'careers')}
+              >
+                CAREERS
+              </a>
+              <a
+                href="#contact"
+                className={currentActive === 'contact' ? 'active' : ''}
+                onClick={(e) => handleLink(e, 'final-cta')}
+              >
+                CONTACT
+              </a>
+            </>
+          )}
         </nav>
 
         <div className="talento-header-actions">
@@ -529,7 +588,7 @@ export function Header({
             className={`talento-btn-nav ${currentActive === 'contact' ? 'is-active' : ''}`}
             data-track="request_shortlist_click" onClick={handleShortlist}
           >
-            REQUEST SHORTLIST <span className="talento-arrow">↗</span>
+            {hf?.ctaLabel || 'REQUEST SHORTLIST'} <span className="talento-arrow">↗</span>
           </button>
           <button
             type="button"
@@ -587,7 +646,19 @@ export function Header({
  * Global Footer Component
  */
 export function Footer({ onNavClick }: { onNavClick?: (e: React.MouseEvent, targetId: string) => void }) {
-  const handleLink = (e: React.MouseEvent, targetId: string) => {
+  const { data: cmsData } = usePublicCms()
+  const navigate = useNavigate()
+  const hf = cmsData?.headerFooter
+
+  const handleLink = (e: React.MouseEvent, targetId: string, href?: string) => {
+    if (href && (href.startsWith('mailto:') || href.startsWith('tel:') || href.startsWith('http'))) {
+      return
+    }
+    if (href && href.startsWith('/') && !href.startsWith('/#')) {
+      e.preventDefault()
+      navigate(href)
+      return
+    }
     if (onNavClick) {
       onNavClick(e, targetId)
     } else {
@@ -596,13 +667,15 @@ export function Footer({ onNavClick }: { onNavClick?: (e: React.MouseEvent, targ
     }
   }
 
+  const visibleSocials = (hf?.socialLinks || []).filter((s) => s.isVisible && s.url)
+
   return (
     <footer className="talento-footer">
       <div className="talento-footer-grid">
         <div className="talento-footer-brand">
           <img
-            src="/assets/smrikaam-workforce-combined-logo.png"
-            alt="SMRIKAAM WORKFORCE — BRIDGING TALENT AND OPPORTUNITY"
+            src={hf?.logoUrl || '/assets/smrikaam-workforce-combined-logo.png'}
+            alt={hf?.logoAlt || 'SMRIKAAM WORKFORCE — BRIDGING TALENT AND OPPORTUNITY'}
             className="footer-brand-logo"
             width="1024"
             height="93"
@@ -610,48 +683,89 @@ export function Footer({ onNavClick }: { onNavClick?: (e: React.MouseEvent, targ
             decoding="async"
           />
           <p>
-            Specialized IT, Executive &amp; Engineering Staffing Solutions. Connecting ambitious technology enterprises with verified high-caliber engineering talent across India and global markets.
+            {hf?.footerDescription ||
+              'Specialized IT, Executive & Engineering Staffing Solutions. Connecting ambitious technology enterprises with verified high-caliber engineering talent across India and global markets.'}
           </p>
           <p style={{ fontFamily: 'var(--font-mono)', fontSize: '11px', color: '#888888' }}>
-            Coimbatore, Tamil Nadu, India
+            {hf?.footerLocation || 'Coimbatore, Tamil Nadu, India'}
           </p>
+          {visibleSocials.length > 0 && (
+            <div style={{ display: 'flex', gap: '12px', marginTop: '10px', flexWrap: 'wrap' }}>
+              {visibleSocials.map((s, idx) => (
+                <a
+                  key={idx}
+                  href={s.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ fontSize: '12px', color: '#cccccc', textDecoration: 'underline' }}
+                >
+                  {s.label}
+                </a>
+              ))}
+            </div>
+          )}
         </div>
 
-        <div className="talento-footer-col">
-          <h5>STAFFING MODELS</h5>
-          <ul>
-            <li><a href="#permanent-placement" onClick={(e) => handleLink(e, 'permanent-placement')}>Permanent Placement</a></li>
-            <li><a href="#executive-search" onClick={(e) => handleLink(e, 'executive-search')}>Executive Search</a></li>
-            <li><a href="#offshore-teams" onClick={(e) => handleLink(e, 'offshore-teams')}>Dedicated Offshore Teams</a></li>
-            <li><a href="#payroll" onClick={(e) => handleLink(e, 'payroll')}>Payroll &amp; Compliance</a></li>
-          </ul>
-        </div>
+        {hf?.footerColumns && hf.footerColumns.length > 0 ? (
+          hf.footerColumns.map((col, idx) => (
+            <div key={idx} className="talento-footer-col">
+              <h5>{col.title}</h5>
+              <ul>
+                {col.links.map((lnk, li) => {
+                  const target = lnk.href.replace(/^\/?#/, '')
+                  return (
+                    <li key={li}>
+                      <a href={lnk.href} onClick={(e) => handleLink(e, target, lnk.href)}>
+                        {lnk.label}
+                      </a>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))
+        ) : (
+          <>
+            <div className="talento-footer-col">
+              <h5>STAFFING MODELS</h5>
+              <ul>
+                <li><a href="#permanent-placement" onClick={(e) => handleLink(e, 'permanent-placement')}>Permanent Placement</a></li>
+                <li><a href="#executive-search" onClick={(e) => handleLink(e, 'executive-search')}>Executive Search</a></li>
+                <li><a href="#offshore-teams" onClick={(e) => handleLink(e, 'offshore-teams')}>Dedicated Offshore Teams</a></li>
+                <li><a href="#payroll" onClick={(e) => handleLink(e, 'payroll')}>Payroll &amp; Compliance</a></li>
+              </ul>
+            </div>
 
-        <div className="talento-footer-col">
-          <h5>PRACTICE AREAS</h5>
-          <ul>
-            <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>Software Engineering</a></li>
-            <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>AI &amp; Machine Learning</a></li>
-            <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>Data Engineering &amp; Analytics</a></li>
-            <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>Cloud &amp; DevOps</a></li>
-            <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>Cybersecurity &amp; IIoT</a></li>
-          </ul>
-        </div>
+            <div className="talento-footer-col">
+              <h5>PRACTICE AREAS</h5>
+              <ul>
+                <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>Software Engineering</a></li>
+                <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>AI &amp; Machine Learning</a></li>
+                <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>Data Engineering &amp; Analytics</a></li>
+                <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>Cloud &amp; DevOps</a></li>
+                <li><a href="#practice-areas" onClick={(e) => handleLink(e, 'practice-areas')}>Cybersecurity &amp; IIoT</a></li>
+              </ul>
+            </div>
 
-        <div className="talento-footer-col">
-          <h5>TALENT DESK</h5>
-          <ul>
-            <li><a href="mailto:contact@smrikaam.com" data-track="email_click">contact@smrikaam.com</a></li>
-            <li><a href="tel:+916383907984" data-track="phone_click">+91-6383907984</a></li>
-            <li><a href="#locations" onClick={(e) => handleLink(e, 'locations')}>India &amp; Global Delivery</a></li>
-            <li><a href="#contact" onClick={(e) => handleLink(e, 'contact')}>Request Candidate Profiles</a></li>
-          </ul>
-        </div>
+            <div className="talento-footer-col">
+              <h5>TALENT DESK</h5>
+              <ul>
+                <li><a href="mailto:contact@smrikaam.com" data-track="email_click">contact@smrikaam.com</a></li>
+                <li><a href="tel:+916383907984" data-track="phone_click">+91-6383907984</a></li>
+                <li><a href="#locations" onClick={(e) => handleLink(e, 'locations')}>India &amp; Global Delivery</a></li>
+                <li><a href="#contact" onClick={(e) => handleLink(e, 'contact')}>Request Candidate Profiles</a></li>
+              </ul>
+            </div>
+          </>
+        )}
       </div>
 
       <div className="talento-footer-bottom">
-        <span>© 2026 SMRIKAAM WORKFORCE, a SMRIKAAM Technologies company. All rights reserved. Staffing &amp; Recruitment Solutions.</span>
-        <span>PROGRESS THROUGH INNOVATION</span>
+        <span>
+          {hf?.copyrightText ||
+            '© 2026 SMRIKAAM WORKFORCE, a SMRIKAAM Technologies company. All rights reserved. Staffing & Recruitment Solutions.'}
+        </span>
+        <span>{hf?.footerTagline || 'PROGRESS THROUGH INNOVATION'}</span>
       </div>
     </footer>
   )
@@ -690,6 +804,17 @@ export function SectionLink({
  * Hero Section
  */
 export function HeroSection({ onOpenShortlist }: { onOpenShortlist: () => void }) {
+  const { data: cmsData } = usePublicCms()
+  const heroSec = cmsData?.homePage?.sections?.find((s) => s.sectionKey === 'hero')
+  const hc = heroSec?.content || {}
+  const customBanner =
+    (typeof hc.bannerImageUrl === 'string' && hc.bannerImageUrl && hc.bannerImageUrl !== '/images/staffing/hero-interview.jpg'
+      ? hc.bannerImageUrl
+      : '') ||
+    (cmsData?.homePage?.bannerImageUrl && cmsData.homePage.bannerImageUrl !== '/images/staffing/hero-interview.jpg'
+      ? cmsData.homePage.bannerImageUrl
+      : '')
+
   return (
     <section id="hero" className="talento-hero anim-scroll">
       <div className="talento-hero-bg-black" aria-hidden="true"></div>
@@ -699,19 +824,26 @@ export function HeroSection({ onOpenShortlist }: { onOpenShortlist: () => void }
 
       <div className="talento-hero-left">
         <h1 className="talento-hero-title">
-          <span className="talento-title-line">TECHNICAL TALENT.</span>
-          <span className="talento-title-line">BUILT FOR SPEED.</span>
+          <span className="talento-title-line">{String(hc.headingLine1 || 'TECHNICAL TALENT.')}</span>
+          <span className="talento-title-line">{String(hc.headingLine2 || 'BUILT FOR SPEED.')}</span>
         </h1>
         <h2 className="talento-hero-subtitle">
-          IT and Specialized Staffing Services in Coimbatore, India
+          {heroSec?.subtitle || String(hc.subtitle || 'IT and Specialized Staffing Services in Coimbatore, India')}
         </h2>
         <div className="talento-hero-desc">
           <p>
-            Hiring the right tech people takes time. Good engineers are hard to find, and a slow search can delay your whole project.
+            {String(
+              hc.paragraph1 ||
+                'Hiring the right tech people takes time. Good engineers are hard to find, and a slow search can delay your whole project.'
+            )}
           </p>
-          <p>
-            SMRIKAAM WORKFORCE is one of India's leading recruitment companies, based in Coimbatore. We help companies hire faster through <strong>permanent placement and executive search services</strong>. Our expertise covers <strong>AI, Data, Cloud, DevOps, IIoT and enterprise transformation.</strong>
-          </p>
+          {hc.paragraph2 ? (
+            <p>{String(hc.paragraph2)}</p>
+          ) : (
+            <p>
+              SMRIKAAM WORKFORCE is one of India's leading recruitment companies, based in Coimbatore. We help companies hire faster through <strong>permanent placement and executive search services</strong>. Our expertise covers <strong>AI, Data, Cloud, DevOps, IIoT and enterprise transformation.</strong>
+            </p>
+          )}
         </div>
         <div className="talento-hero-actions">
           <button
@@ -719,7 +851,7 @@ export function HeroSection({ onOpenShortlist }: { onOpenShortlist: () => void }
             className="talento-btn talento-btn-primary"
             data-track="request_shortlist_click" onClick={onOpenShortlist}
           >
-            REQUEST TALENT SHORTLIST
+            {String(hc.primaryCtaLabel || 'REQUEST TALENT SHORTLIST')}
             <span className="talento-arrow">↗</span>
           </button>
           <SectionLink
@@ -728,7 +860,7 @@ export function HeroSection({ onOpenShortlist }: { onOpenShortlist: () => void }
             track="contact_cta"
             className="talento-btn talento-btn-secondary"
           >
-            TALK TO OUR TEAM
+            {String(hc.secondaryCtaLabel || 'TALK TO OUR TEAM')}
             <span className="talento-arrow">→</span>
           </SectionLink>
         </div>
@@ -749,15 +881,10 @@ export function HeroSection({ onOpenShortlist }: { onOpenShortlist: () => void }
           </svg>
 
           <div className="talento-hero-img-inner">
-            <picture>
-              <source
-                srcSet="/images/staffing/hero-interview-800.webp 800w, /images/staffing/hero-interview-1200.webp 1200w, /images/staffing/hero-interview-1600.webp 1600w, /images/staffing/hero-interview.webp 2400w"
-                sizes="(max-width: 1024px) 100vw, 50vw"
-                type="image/webp"
-              />
+            {customBanner ? (
               <img
-                src="/images/staffing/hero-interview.jpg"
-                alt="SMRIKAAM WORKFORCE recruitment leadership interviewing specialized technical candidates in a contemporary boardroom"
+                src={customBanner}
+                alt={String(hc.bannerAlt || 'SMRIKAAM WORKFORCE staffing banner')}
                 className="talento-hero-img"
                 width="2400"
                 height="1339"
@@ -765,7 +892,25 @@ export function HeroSection({ onOpenShortlist }: { onOpenShortlist: () => void }
                 fetchPriority="high"
                 decoding="async"
               />
-            </picture>
+            ) : (
+              <picture>
+                <source
+                  srcSet="/images/staffing/hero-interview-800.webp 800w, /images/staffing/hero-interview-1200.webp 1200w, /images/staffing/hero-interview-1600.webp 1600w, /images/staffing/hero-interview.webp 2400w"
+                  sizes="(max-width: 1024px) 100vw, 50vw"
+                  type="image/webp"
+                />
+                <img
+                  src="/images/staffing/hero-interview.jpg"
+                  alt="SMRIKAAM WORKFORCE recruitment leadership interviewing specialized technical candidates in a contemporary boardroom"
+                  className="talento-hero-img"
+                  width="2400"
+                  height="1339"
+                  loading="eager"
+                  fetchPriority="high"
+                  decoding="async"
+                />
+              </picture>
+            )}
           </div>
 
           <svg className="talento-hero-border-svg" viewBox="0 0 1024 576" preserveAspectRatio="none" aria-hidden="true">
@@ -2221,13 +2366,91 @@ export function HomePage({
   formMessage: string
   onFormSubmit: (e: FormEvent) => void
 }) {
+  const { data: cmsData } = usePublicCms()
+  const extraServices = (cmsData?.services || []).filter((s) => s.sortOrder > 11)
+  const publishedTestimonials = cmsData?.testimonials || []
+  const recentPosts = cmsData?.recentPosts || []
+
   return (
     <>
       <HeroSection onOpenShortlist={onOpenShortlist} />
       <StaffingModelsSection />
       <PracticeAreasSection activeTechCard={activeTechCard} setActiveTechCard={setActiveTechCard} />
+      {extraServices.length > 0 && (
+        <section style={{ padding: '64px 24px', background: '#f9f9f9', borderTop: '1px solid #e5e5e5' }} aria-label="Additional Staffing Services">
+          <div style={{ maxWidth: 1240, margin: '0 auto' }}>
+            <div className="talento-eyebrow">
+              <span className="talento-eyebrow-line" aria-hidden="true"></span>
+              <span>SPECIALIZED OFFERINGS</span>
+            </div>
+            <h2 className="talento-section-title" style={{ marginBottom: 24 }}>EXPANDED STAFFING SERVICES</h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: 20 }}>
+              {extraServices.map((svc) => (
+                <div key={svc.id} style={{ background: '#ffffff', border: '1px solid #e5e5e5', padding: 24, borderRadius: 6 }}>
+                  {svc.imageUrl && (
+                    <img src={svc.imageUrl} alt={svc.title} style={{ width: '100%', height: 160, objectFit: 'cover', borderRadius: 4, marginBottom: 14 }} />
+                  )}
+                  <h3 style={{ margin: '0 0 8px', fontSize: 18 }}>{svc.title}</h3>
+                  <p style={{ fontSize: 14, color: '#555555', margin: 0 }}>{svc.shortDescription}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
       <DualSection />
       <WhereWeWorkSection />
+      {publishedTestimonials.length > 0 && (
+        <section style={{ padding: '72px 24px', background: '#f4f4f4' }} aria-label="Client Testimonials">
+          <div style={{ maxWidth: 1240, margin: '0 auto' }}>
+            <div className="talento-eyebrow">
+              <span className="talento-eyebrow-line" aria-hidden="true"></span>
+              <span>CLIENT FEEDBACK</span>
+            </div>
+            <h2 className="talento-section-title" style={{ marginBottom: 28 }}>TRUSTED BY HIRING LEADERS</h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 22 }}>
+              {publishedTestimonials.map((t) => (
+                <blockquote key={t.id} style={{ margin: 0, background: '#ffffff', border: '1px solid #e5e5e5', padding: 24, borderRadius: 6 }}>
+                  <p style={{ fontStyle: 'italic', fontSize: 14.5, color: '#1a1a1a', marginTop: 0 }}>“{t.quote}”</p>
+                  <footer style={{ fontSize: 13, fontWeight: 700, color: '#111111' }}>
+                    {t.clientName}
+                    {t.clientRole || t.companyName ? ` — ${[t.clientRole, t.companyName].filter(Boolean).join(', ')}` : ''}
+                  </footer>
+                </blockquote>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+      {recentPosts.length > 0 && (
+        <section style={{ padding: '72px 24px', background: '#ffffff', borderTop: '1px solid #e5e5e5' }} aria-label="Latest Insights">
+          <div style={{ maxWidth: 1240, margin: '0 auto' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', marginBottom: 24, flexWrap: 'wrap', gap: 12 }}>
+              <div>
+                <div className="talento-eyebrow">
+                  <span className="talento-eyebrow-line" aria-hidden="true"></span>
+                  <span>TALENT INSIGHTS</span>
+                </div>
+                <h2 className="talento-section-title" style={{ marginBottom: 0 }}>LATEST WORKFORCE ARTICLES</h2>
+              </div>
+              <a href="/blog" className="talento-btn talento-btn-secondary">VIEW ALL ARTICLES →</a>
+            </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 20 }}>
+              {recentPosts.slice(0, 3).map((post) => (
+                <article key={post.id} style={{ border: '1px solid #e5e5e5', padding: 20, borderRadius: 6 }}>
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: '#f97316', marginBottom: 6 }}>
+                    {post.categoryName || 'INSIGHTS'}
+                  </div>
+                  <h3 style={{ margin: '0 0 8px', fontSize: 18 }}>
+                    <a href={`/blog/${post.slug}`} style={{ color: '#111111', textDecoration: 'none' }}>{post.title}</a>
+                  </h3>
+                  <p style={{ fontSize: 13.5, color: '#555555', margin: 0 }}>{post.excerpt}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
       <FaqSection activeFaq={activeFaq} setActiveFaq={setActiveFaq} />
       <FinalCtaSection onOpenShortlist={onOpenShortlist} />
       <ContactSection
@@ -2489,7 +2712,13 @@ export function AppContent({
 }) {
   const { pathname } = useLocation()
   const navigate = useNavigate()
+  const isAdminRoute = pathname.startsWith('/admin')
   const isCareersRoute = pathname.replace(/\/+$/, '') === '/careers'
+  const isSubRoute =
+    pathname.startsWith('/careers') ||
+    pathname.startsWith('/blog') ||
+    pathname.startsWith('/preview') ||
+    pathname.startsWith('/pages')
 
   useScrollReveal()
 
@@ -2497,6 +2726,23 @@ export function AppContent({
     setActiveSection,
     isScrollingFromClickRef
   })
+
+  if (isAdminRoute) {
+    return (
+      <React.Suspense
+        fallback={
+          <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', fontFamily: 'Inter, sans-serif' }}>
+            Loading SMRIKAAM Admin CMS...
+          </div>
+        }
+      >
+        <Routes>
+          <Route path="/admin/*" element={<AdminPortal />} />
+          <Route path="/admin" element={<AdminPortal />} />
+        </Routes>
+      </React.Suspense>
+    )
+  }
 
   const handleNavClick = (e: React.MouseEvent, targetId: string) => {
     e.preventDefault()
@@ -2537,7 +2783,7 @@ export function AppContent({
     const navKey = navKeyMap[targetId] || targetId
     setActiveSection(navKey)
 
-    if (isCareersRoute) {
+    if (isCareersRoute || isSubRoute) {
       const canonicalHash = targetId === 'final-cta' ? 'contact' : targetId
       navigate(targetId === 'hero' ? '/' : `/#${canonicalHash}`)
       return
@@ -2574,21 +2820,31 @@ export function AppContent({
       <main className="talento-main">
         <Routes>
           <Route path="/careers" element={<CareersPage />} />
+          <Route path="/careers/:slug" element={<JobDetailPage />} />
           <Route path="/careers/*" element={<CareersPage />} />
+          <Route path="/blog" element={<BlogIndexPage />} />
+          <Route path="/blog/:slug" element={<BlogArticlePage />} />
+          <Route path="/preview/:slug" element={<CustomCmsPage previewMode onOpenShortlist={() => setModalOpen(true)} />} />
+          <Route path="/pages/:slug" element={<CustomCmsPage onOpenShortlist={() => setModalOpen(true)} />} />
           <Route
             path="*"
             element={
-              <HomePage
+              <CustomCmsPage
                 onOpenShortlist={() => setModalOpen(true)}
-                activeFaq={activeFaq}
-                setActiveFaq={setActiveFaq}
-                activeTechCard={activeTechCard}
-                setActiveTechCard={setActiveTechCard}
-                formState={formState}
-                setFormState={setFormState}
-                formStatus={formStatus}
-                formMessage={formMessage}
-                onFormSubmit={onFormSubmit}
+                fallback={
+                  <HomePage
+                    onOpenShortlist={() => setModalOpen(true)}
+                    activeFaq={activeFaq}
+                    setActiveFaq={setActiveFaq}
+                    activeTechCard={activeTechCard}
+                    setActiveTechCard={setActiveTechCard}
+                    formState={formState}
+                    setFormState={setFormState}
+                    formStatus={formStatus}
+                    formMessage={formMessage}
+                    onFormSubmit={onFormSubmit}
+                  />
+                }
               />
             }
           />
@@ -2690,40 +2946,68 @@ export function App({ initialPath }: { initialPath?: string }) {
       positions: submitted.positions,
       enquiry_region: getEnquiryRegion(submitted.phone)
     }
-    const endpoint = getTalentShortlistEndpoint(import.meta.env)
-
-    if (!endpoint) {
-      setFormStatus('error')
-      setFormMessage(
-        `Talent shortlist submission endpoint is not configured. Please try again later or contact ${BUSINESS.email}.`
-      )
-      return
-    }
-
+    const crmEndpoint = getTalentShortlistEndpoint(import.meta.env)
     const sourceWebsite = typeof window !== 'undefined' ? `${window.location.origin}/` : `${SITE_URL}/`
     const pageUrl = typeof window !== 'undefined' ? window.location.href : SITE_URL
-    const payload = buildTalentShortlistPayload(submitted, { sourceWebsite, pageUrl })
 
     try {
-      const res = await fetch(endpoint, {
+      // 1. Always record enquiry in local CMS Enquiries Dashboard
+      const localRes = await fetch(apiUrl('/api/public/enquiries'), {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          'X-Booking-Source-ID': TALENT_SHORTLIST_SOURCE_ID
-        },
-        body: JSON.stringify(payload)
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify({
+          fullName,
+          companyName,
+          email,
+          phone,
+          hiringModel: submitted.hiringModel,
+          requiredSkills: submitted.requiredSkills,
+          positions: submitted.positions,
+          details: submitted.details,
+          source: 'shortlist_form'
+        })
       })
-      const rawBody = await res.text()
-      const result = parseFrappeCrmResponse(res.status, rawBody)
-      if (!result.ok) {
+
+      let crmOk = localRes.ok
+      let crmErrMsg = ''
+
+      // 2. Also forward to Frappe CRM if configured
+      if (crmEndpoint) {
+        const payload = buildTalentShortlistPayload(submitted, { sourceWebsite, pageUrl })
+        try {
+          const res = await fetch(crmEndpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Accept: 'application/json',
+              'X-Booking-Source-ID': TALENT_SHORTLIST_SOURCE_ID
+            },
+            body: JSON.stringify(payload)
+          })
+          const rawBody = await res.text()
+          const result = parseFrappeCrmResponse(res.status, rawBody)
+          if (!result.ok && !localRes.ok) {
+            crmOk = false
+            crmErrMsg = result.message
+          } else if (result.ok) {
+            crmOk = true
+          }
+        } catch {
+          if (!localRes.ok) {
+            crmOk = false
+          }
+        }
+      }
+
+      if (!crmOk) {
         setFormStatus('error')
         setFormMessage(
-          `${result.message} Please review your details and retry, or contact ${BUSINESS.email}.`
+          `${crmErrMsg || 'Unable to submit enquiry right now.'} Please review your details and retry, or contact ${BUSINESS.email}.`
         )
         return
       }
-      trackEvent('generate_lead', { ...eventParams, delivery: 'crm_booking_hub' })
+
+      trackEvent('generate_lead', { ...eventParams, delivery: crmEndpoint ? 'cms_and_crm' : 'cms_local' })
       setFormStatus('success')
       setFormMessage(
         'Thank you! Your hiring requirement has been recorded. Our talent solutions team in Coimbatore will review your specifications and share pre-screened candidate profiles within 48 to 72 hours.'
@@ -2732,37 +3016,39 @@ export function App({ initialPath }: { initialPath?: string }) {
     } catch {
       setFormStatus('error')
       setFormMessage(
-        `Unable to reach the CRM server right now. Please check your connection and retry, or email ${BUSINESS.email} / call ${BUSINESS.telephone}.`
+        `Unable to reach the server right now. Please check your connection and retry, or email ${BUSINESS.email} / call ${BUSINESS.telephone}.`
       )
     }
   }
 
   return (
     <RouterWrapper initialPath={initialPath}>
-      <ScrollManager
-        setActiveSection={setActiveSection}
-        isScrollingFromClickRef={isScrollingFromClickRef}
-      />
-      <SEOManager />
-      <AppContent
-        modalOpen={modalOpen}
-        setModalOpen={setModalOpen}
-        mobileMenuOpen={mobileMenuOpen}
-        setMobileMenuOpen={setMobileMenuOpen}
-        activeFaq={activeFaq}
-        setActiveFaq={setActiveFaq}
-        activeTechCard={activeTechCard}
-        setActiveTechCard={setActiveTechCard}
-        formState={formState}
-        setFormState={setFormState}
-        formStatus={formStatus}
-        formMessage={formMessage}
-        onFormSubmit={handleFormSubmit}
-        activeSection={activeSection}
-        setActiveSection={setActiveSection}
-        isScrollingFromClickRef={isScrollingFromClickRef}
-        clickTimerRef={clickTimerRef}
-      />
+      <PublicCmsProvider>
+        <ScrollManager
+          setActiveSection={setActiveSection}
+          isScrollingFromClickRef={isScrollingFromClickRef}
+        />
+        <SEOManager />
+        <AppContent
+          modalOpen={modalOpen}
+          setModalOpen={setModalOpen}
+          mobileMenuOpen={mobileMenuOpen}
+          setMobileMenuOpen={setMobileMenuOpen}
+          activeFaq={activeFaq}
+          setActiveFaq={setActiveFaq}
+          activeTechCard={activeTechCard}
+          setActiveTechCard={setActiveTechCard}
+          formState={formState}
+          setFormState={setFormState}
+          formStatus={formStatus}
+          formMessage={formMessage}
+          onFormSubmit={handleFormSubmit}
+          activeSection={activeSection}
+          setActiveSection={setActiveSection}
+          isScrollingFromClickRef={isScrollingFromClickRef}
+          clickTimerRef={clickTimerRef}
+        />
+      </PublicCmsProvider>
     </RouterWrapper>
   )
 }
@@ -2770,9 +3056,12 @@ export function App({ initialPath }: { initialPath?: string }) {
 if (typeof document !== 'undefined') {
   const container = document.getElementById('root')
   if (container) {
-    const isCareersPath = window.location.pathname.replace(/\/+$/, '') === '/careers'
+    const p = window.location.pathname.replace(/\/+$/, '') || '/'
+    const isAdminOrCms =
+      p.startsWith('/admin') || p.startsWith('/blog') || p.startsWith('/preview') || p.startsWith('/pages')
+    const isCareersPath = p === '/careers'
     const hasCareersMarkup = Boolean(container.querySelector('.talento-careers-page'))
-    if (container.hasChildNodes() && isCareersPath === hasCareersMarkup) {
+    if (!isAdminOrCms && container.hasChildNodes() && isCareersPath === hasCareersMarkup) {
       hydrateRoot(container, <App />)
     } else {
       createRoot(container).render(<App />)

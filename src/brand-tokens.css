@@ -1,0 +1,67 @@
+/* ==========================================================================
+   SMRIKAAM WORKFORCE — SHARED BRAND DESIGN TOKENS
+   Derived directly from the official public website (:root in src/styles.css).
+   Do not introduce unrelated SaaS colors or substitute brand fonts.
+   When :root variables in src/styles.css change, the Admin Workspace
+   automatically inherits the updated brand tokens.
+   ========================================================================== */
+
+:root {
+  /* Core Brand Palette (mirrors src/styles.css) */
+  --sw-black: var(--black, #000000);
+  --sw-near-black: var(--near-black, #111111);
+  --sw-dark-grey: var(--dark-grey, #1a1a1a);
+  --sw-charcoal: var(--charcoal, #2a2a2a);
+  --sw-mid-grey: var(--mid-grey, #555555);
+  --sw-light-text: var(--light-text, #777777);
+  --sw-light-grey: var(--light-grey, #f4f4f4);
+  --sw-subtle-grey: var(--subtle-grey, #f9f9f9);
+  --sw-border-grey: var(--border-grey, #d9d9d9);
+  --sw-border-light: var(--border-light, #e5e5e5);
+  --sw-white: var(--white, #ffffff);
+
+  /* Brand Typography (mirrors src/styles.css) */
+  --sw-font-heading: var(--font-heading, 'Oswald', 'Barlow Condensed', sans-serif);
+  --sw-font-body: var(--font-body, 'Inter', 'Manrope', -apple-system, sans-serif);
+  --sw-font-nav: var(--font-nav, 'Inter', -apple-system, sans-serif);
+  --sw-font-mono: var(--font-mono, 'DM Mono', monospace);
+
+  /* Motion & Layout (mirrors src/styles.css) */
+  --sw-ease: var(--ease, cubic-bezier(0.16, 1, 0.3, 1));
+  --sw-max-width: var(--max-width, 1440px);
+
+  /* Semantic Workspace Tokens (strictly monochrome + subtle functional states) */
+  --sw-canvas: var(--sw-subtle-grey);
+  --sw-surface: var(--sw-white);
+  --sw-surface-muted: var(--sw-light-grey);
+  --sw-ink: var(--sw-near-black);
+  --sw-ink-strong: var(--sw-black);
+  --sw-ink-secondary: var(--sw-mid-grey);
+  --sw-ink-muted: var(--sw-light-text);
+  --sw-border: var(--sw-border-light);
+  --sw-border-strong: var(--sw-border-grey);
+
+  /* Subtle Enterprise Functional Status Tokens (low-saturation, architectural) */
+  --sw-status-success-bg: #f1f5f1;
+  --sw-status-success-ink: #1e4d2b;
+  --sw-status-success-border: #c9dcc9;
+
+  --sw-status-warn-bg: #f7f4ec;
+  --sw-status-warn-ink: #6e5210;
+  --sw-status-warn-border: #e5dcc3;
+
+  --sw-status-danger-bg: #f9f1f1;
+  --sw-status-danger-ink: #7a2323;
+  --sw-status-danger-border: #e6caca;
+
+  --sw-status-info-bg: #f2f2f2;
+  --sw-status-info-ink: #2a2a2a;
+  --sw-status-info-border: #d9d9d9;
+
+  /* Radii & Shadows (sharp architectural enterprise aesthetic) */
+  --sw-radius-none: 0px;
+  --sw-radius-xs: 2px;
+  --sw-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --sw-shadow-md: 0 8px 24px -12px rgba(0, 0, 0, 0.14);
+  --sw-shadow-lg: 0 20px 48px -18px rgba(0, 0, 0, 0.24);
+}

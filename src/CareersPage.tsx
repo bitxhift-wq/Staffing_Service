@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import { BUSINESS, CAREERS_FAQ_ITEMS } from './seo'
 import { getEnquiryRegion, trackEvent } from './analytics'
 import {
@@ -6,9 +7,12 @@ import {
   getCandidateApplicationEndpoint,
   parseFrappeCrmResponse
 } from './crm'
+import { apiUrl } from './cms/apiUrl'
 
 export interface JobListing {
   id: string
+  jobRefId?: string
+  slug?: string
   title: string
   industry: string
   jobFunction: string
@@ -63,8 +67,16 @@ interface CandidateFormState {
   preferredFunction: string
   preferredIndustry: string
   experience: string
+  currentEmployer: string
+  currentCtc: string
+  expectedCtc: string
+  noticePeriod: string
+  linkedinUrl: string
   additionalInfo: string
+  consentPrivacy: boolean
   applyingJob: string
+  applyingJobId: string
+  applyingJobSlug: string
 }
 
 const initialCandidateForm: CandidateFormState = {
@@ -75,8 +87,16 @@ const initialCandidateForm: CandidateFormState = {
   preferredFunction: 'Engineering & Technical',
   preferredIndustry: 'IT & Technology',
   experience: '',
+  currentEmployer: '',
+  currentCtc: '',
+  expectedCtc: '',
+  noticePeriod: '',
+  linkedinUrl: '',
   additionalInfo: '',
-  applyingJob: ''
+  consentPrivacy: true,
+  applyingJob: '',
+  applyingJobId: '',
+  applyingJobSlug: ''
 }
 
 export function CareersPage() {
@@ -101,18 +121,46 @@ export function CareersPage() {
   const [activeFaq, setActiveFaq] = useState<number | null>(0)
 
   useEffect(() => {
-    const endpoint = ((import.meta.env.VITE_CAREERS_JOBS_ENDPOINT as string | undefined) || '').trim()
-    if (!endpoint) return
-
     let cancelled = false
     setJobsLoading(true)
     setJobsError('')
-    fetch(endpoint, { headers: { Accept: 'application/json' } })
-      .then((res) => {
+
+    const fetchLocalCmsJobs = async (): Promise<JobListing[] | null> => {
+      try {
+        const res = await fetch(apiUrl('/api/public/jobs?pageSize=50'), { headers: { Accept: 'application/json' }, cache: 'no-cache' })
+        if (!res.ok) return null
+        const data = await res.json()
+        const rawList = Array.isArray(data?.jobs) ? data.jobs : []
+        return rawList.map((j: Record<string, unknown>) => ({
+          id: String(j.id),
+          jobRefId: String(j.jobRefId || ''),
+          slug: String(j.slug || ''),
+          title: String(j.title || ''),
+          industry: String(j.industry || ''),
+          jobFunction: String(j.jobFunction || ''),
+          location: String(j.location || ''),
+          experience: String(j.experienceLabel || ''),
+          employmentType: String(j.employmentType || ''),
+          summary: String(j.summary || ''),
+          skills: Array.isArray(j.skills) ? j.skills.map(String) : []
+        }))
+      } catch {
+        return null
+      }
+    }
+
+    fetchLocalCmsJobs()
+      .then(async (cmsJobs) => {
+        if (cancelled) return
+        if (cmsJobs !== null) {
+          setJobs(cmsJobs)
+          return
+        }
+        const endpoint = ((import.meta.env.VITE_CAREERS_JOBS_ENDPOINT as string | undefined) || '').trim()
+        if (!endpoint) return
+        const res = await fetch(endpoint, { headers: { Accept: 'application/json' } })
         if (!res.ok) throw new Error(`HTTP ${res.status}`)
-        return res.json()
-      })
-      .then((data) => {
+        const data = await res.json()
         if (cancelled) return
         const list = Array.isArray(data) ? data : Array.isArray(data?.jobs) ? data.jobs : []
         setJobs(list)
@@ -162,11 +210,16 @@ export function CareersPage() {
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
 
-  const openResumeModal = (jobTitle = '') => {
+  const openResumeModal = (jobTitle = '', jobId = '', jobSlug = '') => {
     setFormStatus('idle')
     setFormMessage('')
     setUploadProgress(0)
-    setFormState((prev) => ({ ...prev, applyingJob: jobTitle }))
+    setFormState((prev) => ({
+      ...prev,
+      applyingJob: jobTitle,
+      applyingJobId: jobId,
+      applyingJobSlug: jobSlug
+    }))
     setApplyOpen(true)
   }
 
@@ -230,37 +283,37 @@ export function CareersPage() {
       return
     }
 
-    const endpoint = getCandidateApplicationEndpoint(import.meta.env)
-
-    if (!endpoint) {
+    if (!formState.consentPrivacy) {
       setFormStatus('error')
-      setFormMessage(
-        `Candidate application endpoint is not configured. Please try again later or email ${BUSINESS.email}.`
-      )
+      setFormMessage('Please confirm consent to our privacy policy.')
       return
     }
 
     setFormStatus('submitting')
     setFormMessage('')
-    setUploadProgress(5)
+    setUploadProgress(10)
 
-    const sourceWebsite =
-      typeof window !== 'undefined' ? `${window.location.origin}/careers` : 'https://smrikaam.com/careers'
-    const fd = buildCandidateApplicationFormData(
-      {
-        ...formState,
-        fullName,
-        email,
-        phone,
-        currentLocation,
-        experience
-      },
-      resumeFile,
-      { sourceWebsite }
-    )
+    const cmsFd = new FormData()
+    if (formState.applyingJobId) cmsFd.append('jobId', formState.applyingJobId)
+    if (formState.applyingJobSlug) cmsFd.append('jobSlug', formState.applyingJobSlug)
+    cmsFd.append('fullName', fullName)
+    cmsFd.append('email', email)
+    cmsFd.append('phone', phone)
+    cmsFd.append('currentLocation', currentLocation)
+    cmsFd.append('preferredFunction', formState.preferredFunction)
+    cmsFd.append('preferredIndustry', formState.preferredIndustry)
+    cmsFd.append('totalExperience', experience)
+    cmsFd.append('currentEmployer', formState.currentEmployer.trim())
+    cmsFd.append('currentCtc', formState.currentCtc.trim())
+    cmsFd.append('expectedCtc', formState.expectedCtc.trim())
+    cmsFd.append('noticePeriod', formState.noticePeriod.trim())
+    cmsFd.append('linkedinUrl', formState.linkedinUrl.trim())
+    cmsFd.append('coverLetter', formState.additionalInfo.trim())
+    cmsFd.append('consentPrivacy', 'true')
+    cmsFd.append('resume', resumeFile)
 
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', endpoint, true)
+    xhr.open('POST', apiUrl('/api/public/jobs/apply'), true)
     xhr.setRequestHeader('Accept', 'application/json')
     xhr.upload.onprogress = (evt) => {
       if (evt.lengthComputable) {
@@ -268,22 +321,45 @@ export function CareersPage() {
       }
     }
     xhr.onload = () => {
-      const result = parseFrappeCrmResponse(xhr.status, xhr.responseText)
-      if (result.ok) {
+      let json: { status?: string; message?: string; error?: string; applicationRef?: string } = {}
+      try {
+        json = JSON.parse(xhr.responseText)
+      } catch {
+        json = {}
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
         setUploadProgress(100)
         setFormStatus('success')
-        setFormMessage('Your resume and profile have been submitted to SMRIKAAM WORKFORCE.')
+        setFormMessage(
+          json.message || 'Your resume and profile have been submitted to SMRIKAAM WORKFORCE.'
+        )
         trackEvent('career_application_submitted', {
           enquiry_region: getEnquiryRegion(phone),
-          delivery: 'crm_booking_hub'
+          delivery: 'cms_recruitment'
         })
+
+        // Optional best-effort forward to Frappe CRM if configured
+        const crmEndpoint = getCandidateApplicationEndpoint(import.meta.env)
+        if (crmEndpoint) {
+          const sourceWebsite =
+            typeof window !== 'undefined' ? `${window.location.origin}/careers` : 'https://smrikaam.com/careers'
+          const crmFd = buildCandidateApplicationFormData(
+            { ...formState, fullName, email, phone, currentLocation, experience },
+            resumeFile,
+            { sourceWebsite }
+          )
+          void fetch(crmEndpoint, { method: 'POST', body: crmFd, headers: { Accept: 'application/json' } })
+            .then((r) => r.text().then((t) => parseFrappeCrmResponse(r.status, t)))
+            .catch(() => {})
+        }
+
         setFormState(initialCandidateForm)
         setResumeFile(null)
       } else {
         setUploadProgress(0)
         setFormStatus('error')
         setFormMessage(
-          `${result.message} Please review your details and retry, or email ${BUSINESS.email}.`
+          `${json.error || `Submission failed (status ${xhr.status}).`} Please review your details and retry, or email ${BUSINESS.email}.`
         )
       }
     }
@@ -294,7 +370,7 @@ export function CareersPage() {
         `Network error while uploading your application. Please check your connection and retry, or email ${BUSINESS.email}.`
       )
     }
-    xhr.send(fd)
+    xhr.send(cmsFd)
   }
 
   return (
@@ -467,11 +543,16 @@ export function CareersPage() {
                       </div>
                     </div>
                     <p className="talento-job-summary">{job.summary}</p>
-                    <div className="talento-job-cta">
+                    <div className="talento-job-cta" style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                      {job.slug && (
+                        <Link to={`/careers/${job.slug}`} className="talento-btn talento-btn-secondary">
+                          VIEW DETAILS
+                        </Link>
+                      )}
                       <button
                         type="button"
                         className="talento-btn talento-btn-primary"
-                        onClick={() => openResumeModal(job.title)}
+                        onClick={() => openResumeModal(job.title, job.id, job.slug || '')}
                       >
                         APPLY NOW <span className="talento-arrow">↗</span>
                       </button>
@@ -660,15 +741,76 @@ export function CareersPage() {
                       </small>
                     )}
                   </div>
+                  <div className="talento-field">
+                    <label htmlFor="candNotice">Notice Period (Optional)</label>
+                    <input
+                      id="candNotice"
+                      type="text"
+                      placeholder="e.g. Immediate / 30 Days"
+                      value={formState.noticePeriod}
+                      onChange={(e) => setFormState({ ...formState, noticePeriod: e.target.value })}
+                    />
+                  </div>
+                  <div className="talento-field">
+                    <label htmlFor="candEmployer">Current Employer (Optional)</label>
+                    <input
+                      id="candEmployer"
+                      type="text"
+                      placeholder="e.g. Current company"
+                      value={formState.currentEmployer}
+                      onChange={(e) => setFormState({ ...formState, currentEmployer: e.target.value })}
+                    />
+                  </div>
+                  <div className="talento-field">
+                    <label htmlFor="candCurrentCtc">Current CTC (Optional)</label>
+                    <input
+                      id="candCurrentCtc"
+                      type="text"
+                      placeholder="e.g. 12 LPA"
+                      value={formState.currentCtc}
+                      onChange={(e) => setFormState({ ...formState, currentCtc: e.target.value })}
+                    />
+                  </div>
+                  <div className="talento-field">
+                    <label htmlFor="candExpectedCtc">Expected CTC (Optional)</label>
+                    <input
+                      id="candExpectedCtc"
+                      type="text"
+                      placeholder="e.g. 16 LPA"
+                      value={formState.expectedCtc}
+                      onChange={(e) => setFormState({ ...formState, expectedCtc: e.target.value })}
+                    />
+                  </div>
+                  <div className="talento-field">
+                    <label htmlFor="candLinkedIn">LinkedIn URL (Optional)</label>
+                    <input
+                      id="candLinkedIn"
+                      type="url"
+                      placeholder="https://linkedin.com/in/..."
+                      value={formState.linkedinUrl}
+                      onChange={(e) => setFormState({ ...formState, linkedinUrl: e.target.value })}
+                    />
+                  </div>
                   <div className="talento-field talento-field-full">
-                    <label htmlFor="candAdditionalInfo">Additional Information (Optional)</label>
+                    <label htmlFor="candAdditionalInfo">Cover Letter / Additional Information (Optional)</label>
                     <textarea
                       id="candAdditionalInfo"
                       rows={3}
-                      placeholder="Notice period, preferred work mode, or additional notes..."
+                      placeholder="Notice period, preferred work mode, or cover note..."
                       value={formState.additionalInfo}
                       onChange={(e) => setFormState({ ...formState, additionalInfo: e.target.value })}
                     ></textarea>
+                  </div>
+                  <div className="talento-field talento-field-full">
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 8, textTransform: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={formState.consentPrivacy}
+                        onChange={(e) => setFormState({ ...formState, consentPrivacy: e.target.checked })}
+                        required
+                      />
+                      I consent to SMRIKAAM WORKFORCE processing my personal data and resume for recruitment purposes.
+                    </label>
                   </div>
                 </div>
 

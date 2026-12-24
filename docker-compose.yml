@@ -1,0 +1,38 @@
+services:
+  smrikaam-cms:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: smrikaam-workforce-cms
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:4000:4000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "4000"
+      VITE_SITE_URL: ${VITE_SITE_URL:-https://smrikaamworkforce.com}
+      CMS_DB_PATH: /app/data/cms.sqlite
+      CMS_UPLOADS_DIR: /app/data/uploads
+      CMS_RESUMES_DIR: /app/data/resumes
+      CMS_SERVE_STATIC: ${CMS_SERVE_STATIC:-true}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://smrikaamworkforce.com,https://www.smrikaamworkforce.com}
+      CMS_COOKIE_DOMAIN: ${CMS_COOKIE_DOMAIN:-}
+      # Provide initial credentials via host .env only if starting from an empty database:
+      ADMIN_INITIAL_NAME: ${ADMIN_INITIAL_NAME:-}
+      ADMIN_INITIAL_EMAIL: ${ADMIN_INITIAL_EMAIL:-}
+      ADMIN_INITIAL_PASSWORD: ${ADMIN_INITIAL_PASSWORD:-}
+      CMS_SETUP_TOKEN: ${CMS_SETUP_TOKEN:-}
+    volumes:
+      - ./data:/app/data
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:4000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
