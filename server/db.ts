@@ -55,7 +55,13 @@ export async function initDatabase(
       fs.mkdirSync(backupDir, { recursive: true })
       const stamp = new Date().toISOString().replace(/[:.]/g, '-')
       const backupPath = path.join(backupDir, `cms-pre-migration-${stamp}.sqlite`)
-      fs.copyFileSync(dbPath, backupPath)
+      const backupConn = new DatabaseSync(dbPath)
+      try {
+        backupConn.exec('PRAGMA wal_checkpoint(PASSIVE);')
+        backupConn.exec(`VACUUM INTO '${backupPath.replace(/'/g, "''")}';`)
+      } finally {
+        backupConn.close()
+      }
       console.log(`[CMS Migration] Created pre-migration backup: ${backupPath}`)
     }
   }
