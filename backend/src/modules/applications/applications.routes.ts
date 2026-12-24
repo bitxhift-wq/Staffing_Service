@@ -19,17 +19,43 @@ const upload = multer({
   limits: { fileSize: env.MAX_RESUME_BYTES }
 })
 
-const SubmitApplicationSchema = z.object({
-  fullName: z.string().trim().min(2).max(160),
-  email: z.string().trim().email(),
-  phone: z.string().trim().max(40).optional().default(''),
-  location: z.string().trim().max(160).optional().default(''),
-  experience: z.string().trim().max(80).optional().default(''),
-  linkedinUrl: z.string().trim().max(300).optional().default(''),
-  coverNote: z.string().trim().max(4000).optional().default(''),
-  jobId: z.string().uuid().optional(),
-  jobSlug: z.string().trim().max(160).optional()
-})
+export const SubmitApplicationSchema = z
+  .object({
+    fullName: z.string().trim().min(2).max(160),
+    email: z.string().trim().email().max(255),
+    phone: z.string().trim().max(40).optional().default(''),
+    location: z.string().trim().max(160).optional(),
+    currentLocation: z.string().trim().max(160).optional(),
+    experience: z.string().trim().max(80).optional(),
+    totalExperience: z.string().trim().max(80).optional(),
+    preferredFunction: z.string().trim().max(160).optional().default(''),
+    preferredIndustry: z.string().trim().max(160).optional().default(''),
+    currentEmployer: z.string().trim().max(160).optional().default(''),
+    currentCtc: z.string().trim().max(80).optional().default(''),
+    expectedCtc: z.string().trim().max(80).optional().default(''),
+    noticePeriod: z.string().trim().max(80).optional().default(''),
+    linkedinUrl: z
+      .string()
+      .trim()
+      .max(300)
+      .optional()
+      .default('')
+      .refine((v) => !v || /^https?:\/\/.+/i.test(v), 'LinkedIn URL must start with http:// or https://'),
+    coverNote: z.string().trim().max(4000).optional(),
+    coverLetter: z.string().trim().max(4000).optional(),
+    consentPrivacy: z
+      .union([z.boolean(), z.string()])
+      .optional()
+      .transform((v) => v === true || v === 'true' || v === '1' || v === 'on'),
+    jobId: z.preprocess((v) => (typeof v === 'string' && !v.trim() ? undefined : v), z.string().uuid().optional()),
+    jobSlug: z.preprocess((v) => (typeof v === 'string' && !v.trim() ? undefined : v), z.string().trim().max(160).optional())
+  })
+  .transform(({ currentLocation, totalExperience, coverLetter, location, experience, coverNote, ...rest }) => ({
+    ...rest,
+    location: (location || currentLocation || '').trim(),
+    experience: (experience || totalExperience || '').trim(),
+    coverNote: (coverNote || coverLetter || '').trim()
+  }))
 
 const UpdateApplicationStatusSchema = z.object({
   status: z.enum(['new', 'screening', 'shortlisted', 'interview', 'offered', 'rejected', 'withdrawn']),
@@ -132,11 +158,31 @@ publicApplicationsRouter.post('/', publicWriteRateLimiter, upload.single('resume
         const initialSyncStatus = env.FRAPPE_SYNC_ENABLED && isFrappeConfigured() ? 'pending' : 'not_applicable'
         const appRes = await client.query<{ id: string; status: string; created_at: Date }>(
           `
-          INSERT INTO applications (job_id, candidate_id, resume_id, experience, cover_note, status, submitted_ip, crm_sync_status)
-          VALUES ($1, $2, $3, $4, $5, 'new', $6, $7)
+          INSERT INTO applications (
+            job_id, candidate_id, resume_id, experience, cover_note, status, submitted_ip, crm_sync_status,
+            current_location, preferred_function, preferred_industry, current_employer,
+            current_ctc, expected_ctc, notice_period, consent_privacy
+          )
+          VALUES ($1, $2, $3, $4, $5, 'new', $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
           RETURNING id, status, created_at
           `,
-          [resolvedJobId, candidateId, resumeId, input.experience, input.coverNote, (req.ip || '').slice(0, 64), initialSyncStatus]
+          [
+            resolvedJobId,
+            candidateId,
+            resumeId,
+            input.experience,
+            input.coverNote,
+            (req.ip || '').slice(0, 64),
+            initialSyncStatus,
+            input.location,
+            input.preferredFunction,
+            input.preferredIndustry,
+            input.currentEmployer,
+            input.currentCtc,
+            input.expectedCtc,
+            input.noticePeriod,
+            input.consentPrivacy
+          ]
         )
 
         return { ...appRes.rows[0], resumeId, initialSyncStatus }
@@ -152,6 +198,8 @@ publicApplicationsRouter.post('/', publicWriteRateLimiter, upload.single('resume
             email: input.email,
             phone: input.phone,
             currentLocation: input.location,
+            preferredFunction: input.preferredFunction,
+            preferredIndustry: input.preferredIndustry,
             experience: input.experience,
             applyingJob: resolvedJobTitle || input.jobSlug || '',
             additionalInfo: input.coverNote
@@ -194,6 +242,7 @@ publicApplicationsRouter.post('/', publicWriteRateLimiter, upload.single('resume
 
       res.status(201).json({
         applicationId: created.id,
+        applicationRef: created.id,
         status: created.status,
         submittedAt: created.created_at,
         crmSyncStatus,
@@ -263,6 +312,14 @@ adminApplicationsRouter.get('/', requireAuth, requirePermission('applications.re
         a.id,
         a.status,
         a.experience,
+        a.current_location AS "currentLocation",
+        a.preferred_function AS "preferredFunction",
+        a.preferred_industry AS "preferredIndustry",
+        a.current_employer AS "currentEmployer",
+        a.current_ctc AS "currentCtc",
+        a.expected_ctc AS "expectedCtc",
+        a.notice_period AS "noticePeriod",
+        a.consent_privacy AS "consentPrivacy",
         a.crm_sync_status AS "crmSyncStatus",
         a.crm_reference_id AS "crmReferenceId",
         a.crm_sync_error AS "crmSyncError",
@@ -306,6 +363,14 @@ adminApplicationsRouter.get('/:id', requireAuth, requirePermission('applications
         a.status,
         a.experience,
         a.cover_note AS "coverNote",
+        a.current_location AS "currentLocation",
+        a.preferred_function AS "preferredFunction",
+        a.preferred_industry AS "preferredIndustry",
+        a.current_employer AS "currentEmployer",
+        a.current_ctc AS "currentCtc",
+        a.expected_ctc AS "expectedCtc",
+        a.notice_period AS "noticePeriod",
+        a.consent_privacy AS "consentPrivacy",
         a.internal_notes AS "internalNotes",
         a.crm_sync_status AS "crmSyncStatus",
         a.crm_reference_id AS "crmReferenceId",

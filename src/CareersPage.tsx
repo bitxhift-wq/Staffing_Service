@@ -2,11 +2,6 @@ import React, { useState, useEffect, useMemo, FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { BUSINESS, CAREERS_FAQ_ITEMS } from './seo'
 import { getEnquiryRegion, trackEvent } from './analytics'
-import {
-  buildCandidateApplicationFormData,
-  getCandidateApplicationEndpoint,
-  parseFrappeCrmResponse
-} from './crm'
 import { apiUrl } from './cms/apiUrl'
 
 export interface JobListing {
@@ -55,7 +50,7 @@ const LOCATIONS_LIST = ['Coimbatore', 'Chennai', 'Bengaluru', 'Hyderabad', 'Remo
 const EXPERIENCE_LIST = ['0–2 Years', '2–5 Years', '5–8 Years', '8+ Years']
 const EMPLOYMENT_TYPES_LIST = ['Full-time', 'Contract', 'Executive Search']
 
-const MAX_RESUME_BYTES = 5 * 1024 * 1024
+const MAX_RESUME_BYTES = 4 * 1024 * 1024
 const ALLOWED_RESUME_EXT = /\.(pdf|doc|docx)$/i
 const PAGE_SIZE = 6
 
@@ -239,7 +234,7 @@ export function CareersPage() {
     if (file.size > MAX_RESUME_BYTES) {
       setResumeFile(null)
       setFormStatus('error')
-      setFormMessage('Resume file size must be 5 MB or smaller.')
+      setFormMessage('Resume file size must be 4 MB or smaller.')
       e.target.value = ''
       return
     }
@@ -279,7 +274,7 @@ export function CareersPage() {
 
     if (!resumeFile) {
       setFormStatus('error')
-      setFormMessage('Please attach your resume (PDF, DOC, or DOCX, max 5 MB).')
+      setFormMessage('Please attach your resume (PDF, DOC, or DOCX, max 4 MB).')
       return
     }
 
@@ -299,16 +294,16 @@ export function CareersPage() {
     cmsFd.append('fullName', fullName)
     cmsFd.append('email', email)
     cmsFd.append('phone', phone)
-    cmsFd.append('currentLocation', currentLocation)
+    cmsFd.append('location', currentLocation)
     cmsFd.append('preferredFunction', formState.preferredFunction)
     cmsFd.append('preferredIndustry', formState.preferredIndustry)
-    cmsFd.append('totalExperience', experience)
+    cmsFd.append('experience', experience)
     cmsFd.append('currentEmployer', formState.currentEmployer.trim())
     cmsFd.append('currentCtc', formState.currentCtc.trim())
     cmsFd.append('expectedCtc', formState.expectedCtc.trim())
     cmsFd.append('noticePeriod', formState.noticePeriod.trim())
     cmsFd.append('linkedinUrl', formState.linkedinUrl.trim())
-    cmsFd.append('coverLetter', formState.additionalInfo.trim())
+    cmsFd.append('coverNote', formState.additionalInfo.trim())
     cmsFd.append('consentPrivacy', 'true')
     cmsFd.append('resume', resumeFile)
 
@@ -337,21 +332,6 @@ export function CareersPage() {
           enquiry_region: getEnquiryRegion(phone),
           delivery: 'cms_recruitment'
         })
-
-        // Optional best-effort forward to Frappe CRM if configured
-        const crmEndpoint = getCandidateApplicationEndpoint(import.meta.env)
-        if (crmEndpoint) {
-          const sourceWebsite =
-            typeof window !== 'undefined' ? `${window.location.origin}/careers` : 'https://smrikaam.com/careers'
-          const crmFd = buildCandidateApplicationFormData(
-            { ...formState, fullName, email, phone, currentLocation, experience },
-            resumeFile,
-            { sourceWebsite }
-          )
-          void fetch(crmEndpoint, { method: 'POST', body: crmFd, headers: { Accept: 'application/json' } })
-            .then((r) => r.text().then((t) => parseFrappeCrmResponse(r.status, t)))
-            .catch(() => {})
-        }
 
         setFormState(initialCandidateForm)
         setResumeFile(null)
@@ -727,7 +707,7 @@ export function CareersPage() {
                     />
                   </div>
                   <div className="talento-field">
-                    <label htmlFor="candResume">Resume Upload (PDF, DOC, DOCX — max 5 MB) *</label>
+                    <label htmlFor="candResume">Resume Upload (PDF, DOC, DOCX — max 4 MB) *</label>
                     <input
                       id="candResume"
                       type="file"

@@ -22,12 +22,6 @@ import {
   OG_IMAGE_ALT
 } from './seo'
 import { getEnquiryRegion, handleTrackedClick, trackEvent } from './analytics'
-import {
-  TALENT_SHORTLIST_SOURCE_ID,
-  buildTalentShortlistPayload,
-  getTalentShortlistEndpoint,
-  parseFrappeCrmResponse
-} from './crm'
 import { PublicCmsProvider, usePublicCms } from './cms/PublicContext'
 import { apiUrl } from './cms/apiUrl'
 import { BlogArticlePage, BlogIndexPage, CustomCmsPage } from './cms/PublicBlogAndPages'
@@ -2946,12 +2940,8 @@ export function App({ initialPath }: { initialPath?: string }) {
       positions: submitted.positions,
       enquiry_region: getEnquiryRegion(submitted.phone)
     }
-    const crmEndpoint = getTalentShortlistEndpoint(import.meta.env)
-    const sourceWebsite = typeof window !== 'undefined' ? `${window.location.origin}/` : `${SITE_URL}/`
-    const pageUrl = typeof window !== 'undefined' ? window.location.href : SITE_URL
-
     try {
-      // 1. Always record enquiry in local CMS Enquiries Dashboard
+      // Record enquiry exclusively through the backend API
       const localRes = await fetch(apiUrl('/api/public/enquiries'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -2968,46 +2958,22 @@ export function App({ initialPath }: { initialPath?: string }) {
         })
       })
 
-      let crmOk = localRes.ok
-      let crmErrMsg = ''
-
-      // 2. Also forward to Frappe CRM if configured
-      if (crmEndpoint) {
-        const payload = buildTalentShortlistPayload(submitted, { sourceWebsite, pageUrl })
+      if (!localRes.ok) {
+        let errMsg = ''
         try {
-          const res = await fetch(crmEndpoint, {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Accept: 'application/json',
-              'X-Booking-Source-ID': TALENT_SHORTLIST_SOURCE_ID
-            },
-            body: JSON.stringify(payload)
-          })
-          const rawBody = await res.text()
-          const result = parseFrappeCrmResponse(res.status, rawBody)
-          if (!result.ok && !localRes.ok) {
-            crmOk = false
-            crmErrMsg = result.message
-          } else if (result.ok) {
-            crmOk = true
-          }
+          const errJson = (await localRes.json()) as { error?: string; message?: string }
+          errMsg = errJson.error || errJson.message || ''
         } catch {
-          if (!localRes.ok) {
-            crmOk = false
-          }
+          errMsg = ''
         }
-      }
-
-      if (!crmOk) {
         setFormStatus('error')
         setFormMessage(
-          `${crmErrMsg || 'Unable to submit enquiry right now.'} Please review your details and retry, or contact ${BUSINESS.email}.`
+          `${errMsg || 'Unable to submit enquiry right now.'} Please review your details and retry, or contact ${BUSINESS.email}.`
         )
         return
       }
 
-      trackEvent('generate_lead', { ...eventParams, delivery: crmEndpoint ? 'cms_and_crm' : 'cms_local' })
+      trackEvent('generate_lead', { ...eventParams, delivery: 'cms_local' })
       setFormStatus('success')
       setFormMessage(
         'Thank you! Your hiring requirement has been recorded. Our talent solutions team in Coimbatore will review your specifications and share pre-screened candidate profiles within 48 to 72 hours.'

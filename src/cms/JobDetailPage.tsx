@@ -35,7 +35,7 @@ interface PublicJobDetail {
   publishedAt: string | null
 }
 
-const MAX_RESUME_BYTES = 5 * 1024 * 1024
+const MAX_RESUME_BYTES = 4 * 1024 * 1024
 const ALLOWED_RESUME_EXT = /\.(pdf|doc|docx)$/i
 
 function detectMetadataValue(job: PublicJobDetail, kind: 'workMode' | 'shift'): string | null {
@@ -147,7 +147,7 @@ export function JobDetailPage() {
     }
     if (file.size > MAX_RESUME_BYTES) {
       setSubmitStatus('error')
-      setSubmitMsg('Resume file size must be 5 MB or smaller.')
+      setSubmitMsg('Resume file size must be 4 MB or smaller.')
       e.target.value = ''
       return
     }
@@ -161,7 +161,7 @@ export function JobDetailPage() {
     if (!job || submitStatus === 'submitting') return
     if (!resumeFile) {
       setSubmitStatus('error')
-      setSubmitMsg('Please attach your resume (PDF, DOC, or DOCX, max 5 MB).')
+      setSubmitMsg('Please attach your resume (PDF, DOC, or DOCX, max 4 MB).')
       return
     }
     if (!consentPrivacy) {
@@ -179,14 +179,14 @@ export function JobDetailPage() {
     fd.append('fullName', fullName.trim())
     fd.append('email', email.trim())
     fd.append('phone', phone.trim())
-    fd.append('currentLocation', currentLocation.trim())
-    fd.append('totalExperience', totalExperience.trim())
+    fd.append('location', currentLocation.trim())
+    fd.append('experience', totalExperience.trim())
     fd.append('currentEmployer', currentEmployer.trim())
     fd.append('currentCtc', currentCtc.trim())
     fd.append('expectedCtc', expectedCtc.trim())
     fd.append('noticePeriod', noticePeriod.trim())
     fd.append('linkedinUrl', linkedinUrl.trim())
-    fd.append('coverLetter', coverLetter.trim())
+    fd.append('coverNote', coverLetter.trim())
     fd.append('consentPrivacy', consentPrivacy ? 'true' : 'false')
     fd.append('resume', resumeFile)
 
@@ -589,7 +589,7 @@ export function JobDetailPage() {
                   <div className="talento-field"><label>Expected CTC (Optional)</label><input type="text" value={expectedCtc} onChange={(e) => setExpectedCtc(e.target.value)} /></div>
                   <div className="talento-field"><label>LinkedIn URL (Optional)</label><input type="url" placeholder="https://linkedin.com/in/..." value={linkedinUrl} onChange={(e) => setLinkedinUrl(e.target.value)} /></div>
                   <div className="talento-field talento-field-full">
-                    <label>Resume Upload (PDF, DOC, DOCX — max 5 MB) *</label>
+                    <label>Resume Upload (PDF, DOC, DOCX — max 4 MB) *</label>
                     <input type="file" required accept=".pdf,.doc,.docx" onChange={handleFile} />
                   </div>
                   <div className="talento-field talento-field-full">

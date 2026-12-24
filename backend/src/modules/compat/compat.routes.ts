@@ -290,7 +290,6 @@ adminCompatRouter.get('/blog/posts', requireAuth, requirePermission('cms.read'),
 adminCompatRouter.get('/blog/categories', requireAuth, requirePermission('cms.read'), (_req, res) => res.json({ categories: [] }))
 adminCompatRouter.get('/services', requireAuth, requirePermission('cms.read'), (_req, res) => res.json({ services: [] }))
 adminCompatRouter.get('/testimonials', requireAuth, requirePermission('cms.read'), (_req, res) => res.json({ testimonials: [] }))
-adminCompatRouter.get('/enquiries', requireAuth, requirePermission('dashboard.read'), (_req, res) => res.json({ enquiries: [] }))
 adminCompatRouter.get('/settings', requireAuth, requirePermission('dashboard.read'), (_req, res) =>
   res.json({ siteGeneral: {}, headerFooter: {}, seoDefaults: {}, navigationMenus: { headerItems: [] } })
 )

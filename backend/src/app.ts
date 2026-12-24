@@ -15,6 +15,7 @@ import { adminApplicationsRouter, publicApplicationsRouter } from './modules/app
 import { adminResumesRouter } from './modules/resumes/resumes.routes.js'
 import { adminCmsRouter, publicCmsRouter } from './modules/cms/cms.routes.js'
 import { adminMediaRouter, publicMediaRouter } from './modules/media/media.routes.js'
+import { adminEnquiriesRouter, publicEnquiriesRouter } from './modules/enquiries/enquiries.routes.js'
 import { auditRouter } from './modules/audit/audit.routes.js'
 import { adminCompatRouter, publicCompatRouter } from './modules/compat/compat.routes.js'
 
@@ -66,9 +67,11 @@ export function createApp() {
     publicCmsRouter(req, res, next)
   })
   app.use('/api/public/media', publicMediaRouter)
+  app.use('/api/public/enquiries', publicEnquiriesRouter)
 
   // Admin endpoints
   app.use('/api/admin', adminRateLimiter)
+  app.use('/api/admin/enquiries', adminEnquiriesRouter)
   app.use('/api/admin', adminCompatRouter)
   app.use('/api/admin/auth', authRouter)
   app.use('/api/admin/users', usersRouter)
