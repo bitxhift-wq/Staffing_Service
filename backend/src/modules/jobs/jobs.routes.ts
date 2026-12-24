@@ -108,7 +108,15 @@ publicJobsRouter.get('/', async (req, res, next) => {
       [...values, pageSize, offset]
     )
 
-    res.json({ jobs: rowsRes.rows, total, page, pageSize })
+    res.json({
+      jobs: rowsRes.rows.map((r) => ({
+        ...r,
+        clientName: r.isClientConfidential ? 'Confidential Client' : r.clientName || 'Confidential Client'
+      })),
+      total,
+      page,
+      pageSize
+    })
   } catch (err) {
     next(err)
   }
@@ -128,7 +136,13 @@ publicJobsRouter.get('/:slug', async (req, res, next) => {
       [req.params.slug]
     )
     if (result.rows.length === 0) throw notFound('Job posting not found.')
-    res.json({ job: result.rows[0] })
+    const row = result.rows[0]
+    res.json({
+      job: {
+        ...row,
+        clientName: row.isClientConfidential ? 'Confidential Client' : row.clientName || 'Confidential Client'
+      }
+    })
   } catch (err) {
     next(err)
   }
