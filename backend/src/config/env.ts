@@ -1,5 +1,15 @@
-import 'dotenv/config'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import dotenv from 'dotenv'
 import { z } from 'zod'
+
+// Load backend/.env reliably regardless of process.cwd() without overriding explicit env vars
+const __envDir = path.dirname(fileURLToPath(import.meta.url))
+const __backendEnvPath = path.resolve(
+  __envDir,
+  __envDir.split(path.sep).includes('dist') ? '../../../.env' : '../../.env'
+)
+dotenv.config({ path: __backendEnvPath })
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
