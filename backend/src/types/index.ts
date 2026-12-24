@@ -23,7 +23,7 @@ export type CmsPageStatus = 'draft' | 'published' | 'archived'
 
 export interface StorageObjectMetadata {
   storageKey: string
-  storageDriver: 'local' | 's3_compatible'
+  storageDriver: 'local' | 'r2' | 's3_compatible'
   originalFilename: string
   mimeType: string
   sizeBytes: number

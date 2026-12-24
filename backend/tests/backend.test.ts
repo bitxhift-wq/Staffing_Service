@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { createApp } from '../src/app.js'
 import { loadEnv } from '../src/config/env.js'
 import { hashPassword, safeEqualString, verifyPassword } from '../src/utils/crypto.js'
-import { LocalStorageAdapter, validateMediaFile, validateResumeFile } from '../src/utils/storage.js'
+import { LocalStorageAdapter, R2StorageAdapter, validateMediaFile, validateResumeFile } from '../src/utils/storage.js'
 import { slugify } from '../src/utils/slug.js'
 
 describe('Crypto & password security', () => {
@@ -155,5 +155,60 @@ describe('Storage validation & path-traversal protection', () => {
 
   it('generates clean URL slugs', () => {
     expect(slugify('Senior Full-Stack Engineer (React / Node.js)')).toBe('senior-full-stack-engineer-react-node-js')
+  })
+
+  it('stores, reads, and deletes objects through R2StorageAdapter with a mocked S3Client', async () => {
+    const store = new Map<string, Buffer>()
+    const mockClient = {
+      send: async (cmd: { input: { Key?: string; Body?: Buffer }; constructor: { name: string } }) => {
+        const name = cmd.constructor.name
+        if (name === 'PutObjectCommand' && cmd.input.Key && cmd.input.Body) {
+          store.set(cmd.input.Key, Buffer.from(cmd.input.Body))
+          return {}
+        }
+        if (name === 'GetObjectCommand' && cmd.input.Key) {
+          const data = store.get(cmd.input.Key)
+          return {
+            Body: data
+              ? { transformToByteArray: async () => new Uint8Array(data) }
+              : undefined
+          }
+        }
+        if (name === 'DeleteObjectCommand' && cmd.input.Key) {
+          store.delete(cmd.input.Key)
+          return {}
+        }
+        return {}
+      }
+    }
+
+    const r2 = new R2StorageAdapter({
+      accountId: 'test-account',
+      accessKeyId: 'test-key',
+      secretAccessKey: 'test-secret',
+      bucketName: 'smrikaam-test',
+      publicBaseUrl: 'https://cdn.smrikaamworkforce.com',
+      client: mockClient as never
+    })
+
+    const resume = await r2.putPrivateObject({
+      originalFilename: '../candidate cv.pdf',
+      mimeType: 'application/pdf',
+      data: Buffer.from('%PDF-r2-test')
+    })
+    expect(resume.storageDriver).toBe('s3_compatible')
+    expect(resume.storageKey.startsWith('resumes/')).toBe(true)
+    expect((await r2.getPrivateObject(resume.storageKey)).toString()).toBe('%PDF-r2-test')
+    await expect(r2.getPrivateObject('../../secret')).rejects.toThrow()
+    await r2.deletePrivateObject(resume.storageKey)
+    await expect(r2.getPrivateObject(resume.storageKey)).rejects.toThrow()
+
+    const media = await r2.putPublicObject({
+      originalFilename: 'hero.webp',
+      mimeType: 'image/webp',
+      data: Buffer.from('webp-bytes')
+    })
+    expect(media.publicUrl.startsWith('https://cdn.smrikaamworkforce.com/media/')).toBe(true)
+    await r2.deletePublicObject(media.storageKey)
   })
 })

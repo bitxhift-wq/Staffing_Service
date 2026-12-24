@@ -1,6 +1,8 @@
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3'
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner'
 import { env } from '../config/env.js'
 import type { StorageObjectMetadata } from '../types/index.js'
 import { AppError, badRequest } from './errors.js'
@@ -8,9 +10,10 @@ import { sha256Hex } from './crypto.js'
 import { sanitizeFilename } from './slug.js'
 
 export interface StorageAdapter {
-  driver: 'local' | 's3_compatible'
+  driver: 'local' | 'r2' | 's3_compatible'
   putPrivateObject(file: { originalFilename: string; mimeType: string; data: Buffer }): Promise<StorageObjectMetadata>
   getPrivateObject(storageKey: string): Promise<Buffer>
+  getPrivateSignedUrl?(storageKey: string, expiresInSec?: number): Promise<string>
   deletePrivateObject(storageKey: string): Promise<void>
   putPublicObject(file: { originalFilename: string; mimeType: string; data: Buffer }): Promise<StorageObjectMetadata & { publicUrl: string }>
   deletePublicObject(storageKey: string): Promise<void>
@@ -65,7 +68,14 @@ function buildSafeStorageKey(prefix: string, originalFilename: string): string {
   return `${prefix}/${unique}${ext}`
 }
 
+function assertSafeKey(storageKey: string): void {
+  if (!storageKey || storageKey.includes('..') || storageKey.startsWith('/') || storageKey.includes('\\')) {
+    throw badRequest('Invalid storage key.', 'INVALID_STORAGE_KEY')
+  }
+}
+
 function resolveContainedPath(rootDir: string, storageKey: string): string {
+  assertSafeKey(storageKey)
   const base = path.resolve(rootDir)
   const resolved = path.resolve(base, storageKey)
   if (!resolved.startsWith(base + path.sep)) {
@@ -131,35 +141,131 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 }
 
-/**
- * Production S3-compatible adapter placeholder (Cloudflare R2 / AWS S3 / Backblaze B2).
- * Configure OBJECT_STORAGE_* env vars and plug in `@aws-sdk/client-s3` when provisioning object storage.
- */
-export class S3CompatibleStorageAdapter implements StorageAdapter {
-  public readonly driver = 's3_compatible' as const
+export interface R2AdapterConfig {
+  accountId: string
+  accessKeyId: string
+  secretAccessKey: string
+  bucketName: string
+  publicBaseUrl?: string
+  client?: S3Client
+}
 
-  private notConfigured(): never {
-    throw new AppError(
-      501,
-      'S3-compatible object storage adapter is selected (STORAGE_DRIVER=s3_compatible) but not yet wired with provider credentials.',
-      'OBJECT_STORAGE_NOT_CONFIGURED'
+/**
+ * Production Cloudflare R2 storage adapter (S3-compatible API via AWS SDK v3).
+ * Stores `storageDriver: 's3_compatible'` to remain compatible with the PostgreSQL CHECK constraint.
+ * Private resumes live under `resumes/` and are served only via authorized streaming or short-lived signed URLs.
+ */
+export class R2StorageAdapter implements StorageAdapter {
+  public readonly driver = 's3_compatible' as const
+  private readonly bucket: string
+  private readonly publicBaseUrl: string
+  private readonly client: S3Client
+
+  constructor(config: R2AdapterConfig) {
+    if (!config.client && (!config.accountId || !config.accessKeyId || !config.secretAccessKey || !config.bucketName)) {
+      throw new AppError(
+        500,
+        'Cloudflare R2 is not configured. Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME.',
+        'R2_NOT_CONFIGURED'
+      )
+    }
+    this.bucket = config.bucketName
+    this.publicBaseUrl = (config.publicBaseUrl || '').trim().replace(/\/+$/, '')
+    this.client =
+      config.client ||
+      new S3Client({
+        region: 'auto',
+        endpoint: `https://${config.accountId}.r2.cloudflarestorage.com`,
+        credentials: {
+          accessKeyId: config.accessKeyId,
+          secretAccessKey: config.secretAccessKey
+        }
+      })
+  }
+
+  async putPrivateObject(file: { originalFilename: string; mimeType: string; data: Buffer }): Promise<StorageObjectMetadata> {
+    const storageKey = buildSafeStorageKey('resumes', file.originalFilename)
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: storageKey,
+        Body: file.data,
+        ContentType: file.mimeType,
+        ContentDisposition: `attachment; filename="${sanitizeFilename(file.originalFilename)}"`,
+        CacheControl: 'private, no-store'
+      })
+    )
+    return {
+      storageKey,
+      storageDriver: 's3_compatible',
+      originalFilename: sanitizeFilename(file.originalFilename),
+      mimeType: file.mimeType,
+      sizeBytes: file.data.length,
+      sha256: sha256Hex(file.data)
+    }
+  }
+
+  async getPrivateObject(storageKey: string): Promise<Buffer> {
+    assertSafeKey(storageKey)
+    const resp = await this.client.send(
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: storageKey
+      })
+    )
+    if (!resp.Body) {
+      throw new AppError(404, 'Resume object not found in storage.', 'OBJECT_NOT_FOUND')
+    }
+    const bytes = await resp.Body.transformToByteArray()
+    return Buffer.from(bytes)
+  }
+
+  async getPrivateSignedUrl(storageKey: string, expiresInSec = 300): Promise<string> {
+    assertSafeKey(storageKey)
+    const ttl = Math.min(3600, Math.max(60, expiresInSec))
+    return getSignedUrl(
+      this.client,
+      new GetObjectCommand({
+        Bucket: this.bucket,
+        Key: storageKey
+      }),
+      { expiresIn: ttl }
     )
   }
 
-  async putPrivateObject(): Promise<StorageObjectMetadata> {
-    this.notConfigured()
+  async deletePrivateObject(storageKey: string): Promise<void> {
+    assertSafeKey(storageKey)
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: storageKey }))
   }
-  async getPrivateObject(): Promise<Buffer> {
-    this.notConfigured()
+
+  async putPublicObject(file: { originalFilename: string; mimeType: string; data: Buffer }): Promise<StorageObjectMetadata & { publicUrl: string }> {
+    const storageKey = buildSafeStorageKey('media', file.originalFilename)
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: storageKey,
+        Body: file.data,
+        ContentType: file.mimeType,
+        CacheControl: 'public, max-age=31536000, immutable'
+      })
+    )
+    const publicUrl = this.publicBaseUrl
+      ? `${this.publicBaseUrl}/${storageKey}`
+      : `/api/public/media/${encodeURIComponent(path.basename(storageKey))}`
+    return {
+      storageKey,
+      storageDriver: 's3_compatible',
+      originalFilename: sanitizeFilename(file.originalFilename),
+      mimeType: file.mimeType,
+      sizeBytes: file.data.length,
+      sha256: sha256Hex(file.data),
+      publicUrl
+    }
   }
-  async deletePrivateObject(): Promise<void> {
-    this.notConfigured()
-  }
-  async putPublicObject(): Promise<StorageObjectMetadata & { publicUrl: string }> {
-    this.notConfigured()
-  }
-  async deletePublicObject(): Promise<void> {
-    this.notConfigured()
+
+  async deletePublicObject(storageKey: string): Promise<void> {
+    assertSafeKey(storageKey)
+    await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: storageKey }))
   }
 }
 
@@ -167,10 +273,26 @@ let activeAdapter: StorageAdapter | null = null
 
 export function getStorageAdapter(): StorageAdapter {
   if (!activeAdapter) {
-    activeAdapter =
-      env.STORAGE_DRIVER === 's3_compatible'
-        ? new S3CompatibleStorageAdapter()
-        : new LocalStorageAdapter()
+    const r2Configured = Boolean(
+      env.R2_ACCOUNT_ID && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY && env.R2_BUCKET_NAME
+    )
+    if (env.STORAGE_DRIVER === 'r2' || env.STORAGE_DRIVER === 's3_compatible' || r2Configured) {
+      activeAdapter = new R2StorageAdapter({
+        accountId: env.R2_ACCOUNT_ID,
+        accessKeyId: env.R2_ACCESS_KEY_ID,
+        secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+        bucketName: env.R2_BUCKET_NAME,
+        publicBaseUrl: env.R2_PUBLIC_BASE_URL
+      })
+    } else if (process.env.VERCEL) {
+      throw new AppError(
+        503,
+        'Cloudflare R2 object storage is required on Vercel serverless deployments. Set R2_ACCOUNT_ID, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, and R2_BUCKET_NAME.',
+        'R2_NOT_CONFIGURED'
+      )
+    } else {
+      activeAdapter = new LocalStorageAdapter()
+    }
   }
   return activeAdapter
 }

@@ -26,12 +26,20 @@ const EnvSchema = z.object({
   COOKIE_DOMAIN: z.string().optional().default(''),
   COOKIE_SAME_SITE: z.enum(['Lax', 'Strict', 'None']).default('Lax'),
 
-  STORAGE_DRIVER: z.enum(['local', 's3_compatible']).default('local'),
+  STORAGE_DRIVER: z.enum(['local', 'r2', 's3_compatible']).default('local'),
   LOCAL_MEDIA_DIR: z.string().default('./storage/media'),
   LOCAL_RESUMES_DIR: z.string().default('./storage/resumes'),
-  MAX_RESUME_BYTES: z.coerce.number().int().positive().default(5 * 1024 * 1024),
-  MAX_MEDIA_BYTES: z.coerce.number().int().positive().default(10 * 1024 * 1024),
+  MAX_RESUME_BYTES: z.coerce.number().int().positive().default(4 * 1024 * 1024),
+  MAX_MEDIA_BYTES: z.coerce.number().int().positive().default(4 * 1024 * 1024),
 
+  // Cloudflare R2 (S3-compatible object storage — production)
+  R2_ACCOUNT_ID: z.string().optional().default(''),
+  R2_ACCESS_KEY_ID: z.string().optional().default(''),
+  R2_SECRET_ACCESS_KEY: z.string().optional().default(''),
+  R2_BUCKET_NAME: z.string().optional().default(''),
+  R2_PUBLIC_BASE_URL: z.string().optional().default(''),
+
+  // Generic S3-compatible aliases (optional)
   OBJECT_STORAGE_ENDPOINT: z.string().optional().default(''),
   OBJECT_STORAGE_REGION: z.string().optional().default('auto'),
   OBJECT_STORAGE_PUBLIC_BUCKET: z.string().optional().default(''),
