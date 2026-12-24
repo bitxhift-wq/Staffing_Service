@@ -123,7 +123,16 @@ export function CareersPage() {
     const fetchLocalCmsJobs = async (): Promise<JobListing[] | null> => {
       try {
         const res = await fetch(apiUrl('/api/public/jobs?pageSize=50'), { headers: { Accept: 'application/json' }, cache: 'no-cache' })
-        if (!res.ok) return null
+        if (!res.ok) {
+          let errMsg = `HTTP ${res.status}`
+          try {
+            const body = await res.json()
+            if (typeof body?.error === 'string' && body.error.trim()) errMsg = body.error.trim()
+          } catch {
+            // keep status fallback
+          }
+          throw new Error(errMsg)
+        }
         const data = await res.json()
         const rawList = Array.isArray(data?.jobs) ? data.jobs : []
         return rawList.map((j: Record<string, unknown>) => ({
@@ -139,7 +148,9 @@ export function CareersPage() {
           summary: String(j.summary || ''),
           skills: Array.isArray(j.skills) ? j.skills.map(String) : []
         }))
-      } catch {
+      } catch (err) {
+        const endpoint = ((import.meta.env.VITE_CAREERS_JOBS_ENDPOINT as string | undefined) || '').trim()
+        if (!endpoint) throw err
         return null
       }
     }

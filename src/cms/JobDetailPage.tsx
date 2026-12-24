@@ -292,7 +292,7 @@ export function JobDetailPage() {
               {workMode && <span className="sw-job-meta-chip">{workMode}</span>}
               {shift && <span className="sw-job-meta-chip">{shift}</span>}
               {salaryDisplay && <span className="sw-job-meta-chip">{salaryDisplay}</span>}
-              {job.deadline && <span className="sw-job-meta-chip">Apply by {job.deadline}</span>}
+              {job.deadline && <span className="sw-job-meta-chip">Apply by {String(job.deadline).slice(0, 10)}</span>}
             </div>
           </div>
 
@@ -385,7 +385,7 @@ export function JobDetailPage() {
                 </div>
                 <div className="sw-job-info-item">
                   <span className="sw-job-info-label">Organization / Client</span>
-                  <div className="sw-job-info-val">{job.clientName}</div>
+                  <div className="sw-job-info-val">{job.isClientConfidential ? 'Confidential Client' : job.clientName || 'Confidential Client'}</div>
                 </div>
                 <div className="sw-job-info-item">
                   <span className="sw-job-info-label">Industry</span>
@@ -424,7 +424,7 @@ export function JobDetailPage() {
                 {job.deadline && (
                   <div className="sw-job-info-item">
                     <span className="sw-job-info-label">Application Deadline</span>
-                    <div className="sw-job-info-val">{job.deadline}</div>
+                    <div className="sw-job-info-val">{String(job.deadline).slice(0, 10)}</div>
                   </div>
                 )}
               </div>
@@ -473,7 +473,7 @@ export function JobDetailPage() {
                 {job.deadline && (
                   <div className="sw-job-snapshot-row">
                     <span>Deadline</span>
-                    <strong>{job.deadline}</strong>
+                    <strong>{String(job.deadline).slice(0, 10)}</strong>
                   </div>
                 )}
               </div>
