@@ -104,9 +104,20 @@ function createAdminMockPool() {
       const found = savedJobs.get(String(params[0]))
       return { rows: found ? [found] : [] }
     }
-    if (/SELECT id, status FROM jobs WHERE id = \$1/i.test(text)) {
+    if (/SELECT id, status.*FROM jobs WHERE id = \$1/i.test(text)) {
       const found = savedJobs.get(String(params[0]))
-      return { rows: found ? [{ id: JOB_ID, status: found.status }] : [] }
+      return {
+        rows: found
+          ? [
+              {
+                id: JOB_ID,
+                status: found.status,
+                experienceMin: found.experienceMin ?? 0,
+                experienceMax: found.experienceMax ?? 0
+              }
+            ]
+          : []
+      }
     }
     if (/FROM jobs j\s+LEFT JOIN job_categories c/i.test(text)) {
       return { rows: Array.from(savedJobs.values()) }
@@ -326,6 +337,66 @@ describe('Job creation validation audit & sample requisition', () => {
     expect(fromString.experience).toBe('1.5–2.5 Years')
   })
 
+  it('supports all required SMRIKAAM Workforce experience ranges and Fresher 0-0', () => {
+    const requiredRanges: Array<[number, number, string]> = [
+      [0, 2, '0–2 Years'],
+      [0.5, 2, '0.5–2 Years'],
+      [1, 2, '1–2 Years'],
+      [0, 1, '0–1 Years'],
+      [0.5, 1.5, '0.5–1.5 Years'],
+      [1, 3, '1–3 Years'],
+      [0, 0, '0 Years (Fresher)']
+    ]
+
+    for (const [min, max, expectedLabel] of requiredRanges) {
+      const parsed = CreateJobSchema.parse({
+        title: `Role ${min}-${max}`,
+        experienceMin: min,
+        experienceMax: max
+      })
+      expect(parsed.experienceMin).toBe(min)
+      expect(parsed.experienceMax).toBe(max)
+      expect(parsed.experience).toBe(expectedLabel)
+
+      const updated = UpdateJobSchema.parse({
+        experienceMin: min,
+        experienceMax: max
+      }) as Record<string, unknown>
+      expect(updated.experienceMin).toBe(min)
+      expect(updated.experienceMax).toBe(max)
+      expect(updated.experience).toBe(expectedLabel)
+    }
+  })
+
+  it('rejects experienceMin > experienceMax even when experienceMax is 0 and rejects negative max', () => {
+    const minAboveZeroMax = CreateJobSchema.safeParse({
+      title: 'Invalid Range Role',
+      experienceMin: 2,
+      experienceMax: 0
+    })
+    expect(minAboveZeroMax.success).toBe(false)
+
+    const decimalAboveZeroMax = CreateJobSchema.safeParse({
+      title: 'Invalid Decimal Role',
+      experienceMin: 0.5,
+      experienceMax: 0
+    })
+    expect(decimalAboveZeroMax.success).toBe(false)
+
+    const negMax = CreateJobSchema.safeParse({
+      title: 'Invalid Neg Max',
+      experienceMin: 0,
+      experienceMax: -1
+    })
+    expect(negMax.success).toBe(false)
+
+    const updInvalid = UpdateJobSchema.safeParse({
+      experienceMin: 2,
+      experienceMax: 0
+    })
+    expect(updInvalid.success).toBe(false)
+  })
+
   it('supports partial updates via UpdateJobSchema without dropping cleared optional fields', () => {
     const parsed = UpdateJobSchema.parse({
       deadline: '',
@@ -376,6 +447,30 @@ describe('Authenticated admin HTTP contract alignment (mocked DB)', () => {
     expect(createRes.body.job.status).toBe('draft')
     expect(createRes.body.job.workMode).toBe('Work from Office')
     expect(createRes.body.job.shift).toBe('US & UK')
+
+    // Reject partial update where new experienceMin exceeds stored experienceMax (3)
+    const badMinRes = await request(app)
+      .put(`/api/admin/jobs/${JOB_ID}`)
+      .set('Cookie', `smrikaam_session=${RAW_TOKEN}`)
+      .set('X-CSRF-Token', CSRF_TOKEN)
+      .send({ experienceMin: 5 })
+    expect(badMinRes.status).toBe(400)
+
+    // Reject partial update where new experienceMax (0) is below stored experienceMin (1)
+    const badMaxRes = await request(app)
+      .put(`/api/admin/jobs/${JOB_ID}`)
+      .set('Cookie', `smrikaam_session=${RAW_TOKEN}`)
+      .set('X-CSRF-Token', CSRF_TOKEN)
+      .send({ experienceMax: 0 })
+    expect(badMaxRes.status).toBe(400)
+
+    // Accept valid decimal experience update (0.5 to 1.5 years)
+    const goodDecimalRes = await request(app)
+      .put(`/api/admin/jobs/${JOB_ID}`)
+      .set('Cookie', `smrikaam_session=${RAW_TOKEN}`)
+      .set('X-CSRF-Token', CSRF_TOKEN)
+      .send({ experienceMin: 0.5, experienceMax: 1.5 })
+    expect(goodDecimalRes.status).toBe(200)
 
     const dashRes = await request(app)
       .get('/api/admin/recruitment/dashboard')

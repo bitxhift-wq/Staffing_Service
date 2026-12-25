@@ -13,6 +13,8 @@ export interface JobListing {
   jobFunction: string
   location: string
   experience: string
+  experienceMin?: number
+  experienceMax?: number
   employmentType: string
   summary: string
   responsibilities?: string[]
@@ -143,7 +145,13 @@ export function CareersPage() {
           industry: String(j.industry || ''),
           jobFunction: String(j.jobFunction || ''),
           location: String(j.location || ''),
-          experience: String(j.experienceLabel || ''),
+          experience:
+            String(j.experienceLabel || '').trim() ||
+            (Number(j.experienceMin ?? 0) === 0 && Number(j.experienceMax ?? 0) === 0
+              ? '0 Years (Fresher)'
+              : ''),
+          experienceMin: Number(j.experienceMin ?? 0),
+          experienceMax: Number(j.experienceMax ?? 0),
           employmentType: String(j.employmentType || ''),
           summary: String(j.summary || ''),
           skills: Array.isArray(j.skills) ? j.skills.map(String) : []
@@ -193,7 +201,18 @@ export function CareersPage() {
       if (locationFilter && !job.location.toLowerCase().includes(locationFilter.toLowerCase())) return false
       if (industryFilter && job.industry.toLowerCase() !== industryFilter.toLowerCase()) return false
       if (functionFilter && job.jobFunction.toLowerCase() !== functionFilter.toLowerCase()) return false
-      if (experienceFilter && job.experience.toLowerCase() !== experienceFilter.toLowerCase()) return false
+      if (experienceFilter) {
+        const expNorm = experienceFilter.toLowerCase()
+        const exactMatch = job.experience.toLowerCase() === expNorm
+        const min = Number(job.experienceMin ?? 0)
+        const max = Number(job.experienceMax ?? 0)
+        const bandMatch =
+          (expNorm.includes('0') && expNorm.includes('2') && min <= 2 && max >= 0) ||
+          (expNorm.includes('2') && expNorm.includes('5') && min <= 5 && max >= 2) ||
+          (expNorm.includes('5') && expNorm.includes('8') && min <= 8 && max >= 5) ||
+          (expNorm.includes('8') && (max >= 8 || min >= 8))
+        if (!exactMatch && !bandMatch) return false
+      }
       if (typeFilter && job.employmentType.toLowerCase() !== typeFilter.toLowerCase()) return false
       return true
     })

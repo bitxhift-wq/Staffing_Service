@@ -229,4 +229,46 @@ test('Recruitment end-to-end: Recruitment Admin RBAC, Job workflow, Careers filt
   assert.equal(archiveRes.status, 200)
   const archivedDetail = await reqJson(baseUrl, 'GET', `/api/admin/jobs/${jobId}`, { jar: recJar })
   assert.equal((archivedDetail.json.job as { status: string }).status, 'archived')
+
+  // Decimal and 0-year experience range regression checks
+  const requiredRanges: Array<[number, number, string]> = [
+    [0, 2, '0–2 Years'],
+    [0.5, 2, '0.5–2 Years'],
+    [1, 2, '1–2 Years'],
+    [0, 1, '0–1 Years'],
+    [0.5, 1.5, '0.5–1.5 Years'],
+    [1, 3, '1–3 Years'],
+    [0, 0, '0 Years (Fresher)']
+  ]
+  for (const [min, max, expectedLabel] of requiredRanges) {
+    const r = await reqJson(baseUrl, 'POST', '/api/admin/jobs', {
+      jar: recJar,
+      body: {
+        title: `Experience Test ${min} to ${max}`,
+        location: 'Coimbatore',
+        experienceMin: min,
+        experienceMax: max,
+        status: 'draft'
+      }
+    })
+    assert.equal(r.status, 201, `Expected 201 for range ${min}-${max}`)
+    const fetched = await reqJson(baseUrl, 'GET', `/api/admin/jobs/${Number(r.json.id)}`, { jar: recJar })
+    const job = fetched.json.job as { experienceMin: number; experienceMax: number; experienceLabel: string }
+    assert.equal(job.experienceMin, min)
+    assert.equal(job.experienceMax, max)
+    assert.equal(job.experienceLabel, expectedLabel)
+  }
+
+  // Reject negative and inverted experience ranges
+  const invalidNeg = await reqJson(baseUrl, 'POST', '/api/admin/jobs', {
+    jar: recJar,
+    body: { title: 'Invalid Neg Exp', location: 'Coimbatore', experienceMin: -0.5, experienceMax: 1 }
+  })
+  assert.equal(invalidNeg.status, 400)
+
+  const invalidOrder = await reqJson(baseUrl, 'POST', '/api/admin/jobs', {
+    jar: recJar,
+    body: { title: 'Invalid Order Exp', location: 'Coimbatore', experienceMin: 2, experienceMax: 0 }
+  })
+  assert.equal(invalidOrder.status, 400)
 })

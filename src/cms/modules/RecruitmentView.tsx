@@ -305,7 +305,7 @@ export function JobsManagementView({
       setFormError('Maximum experience must be 0 or greater.')
       return
     }
-    if (expMax > 0 && expMax < expMin) {
+    if (expMax < expMin) {
       setFormTab('core')
       setFormError('Maximum experience cannot be less than minimum experience.')
       return
@@ -560,7 +560,7 @@ export function JobsManagementView({
                     </td>
                     <td>{job.location || '—'}</td>
                     <td>{job.employmentType}</td>
-                    <td>{job.experienceLabel}</td>
+                    <td>{job.experienceLabel || (job.experienceMin === 0 && job.experienceMax === 0 ? '0 Years (Fresher)' : '—')}</td>
                     <td>
                       <span className="cms-mono" style={{ fontWeight: 600 }}>
                         {job.applicationsCount ?? 0}
@@ -714,11 +714,11 @@ export function JobsManagementView({
                       </select>
                     </div>
                     <div className="cms-field">
-                      <label>Min Experience (Years — 0.5 = 6 months)</label>
+                      <label>Min Experience (Years — 0 = Fresher, 0.5 = 6 months)</label>
                       <input
                         type="number"
                         min={0}
-                        step="0.5"
+                        step="any"
                         className="cms-input"
                         value={draft.experienceMin}
                         onChange={(e) => setDraft({ ...draft, experienceMin: Number(e.target.value) })}
@@ -729,7 +729,7 @@ export function JobsManagementView({
                       <input
                         type="number"
                         min={0}
-                        step="0.5"
+                        step="any"
                         className="cms-input"
                         value={draft.experienceMax}
                         onChange={(e) => setDraft({ ...draft, experienceMax: Number(e.target.value) })}

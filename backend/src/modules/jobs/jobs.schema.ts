@@ -154,6 +154,7 @@ const RawJobObjectSchema = z.object({
 
 function formatExperienceLabel(min: number, max: number): string {
   const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(1))))
+  if (min === 0 && max === 0) return '0 Years (Fresher)'
   if (min === 0.5 && max === 0.5) return '6 Months'
   if (min > 0 && max > 0) return min === max ? `${fmt(min)} Year${min === 1 ? '' : 's'}` : `${fmt(min)}–${fmt(max)} Years`
   if (min === 0.5) return '6+ Months'
@@ -164,7 +165,7 @@ function formatExperienceLabel(min: number, max: number): string {
 }
 
 export const CreateJobSchema = RawJobObjectSchema.superRefine((data, ctx) => {
-  if (data.experienceMax > 0 && data.experienceMax < data.experienceMin) {
+  if (data.experienceMax < data.experienceMin) {
     ctx.addIssue({
       code: z.ZodIssueCode.custom,
       path: ['experienceMax'],
@@ -231,7 +232,6 @@ export const UpdateJobSchema = RawJobObjectSchema.partial()
     if (
       data.experienceMin !== undefined &&
       data.experienceMax !== undefined &&
-      data.experienceMax > 0 &&
       data.experienceMax < data.experienceMin
     ) {
       ctx.addIssue({
