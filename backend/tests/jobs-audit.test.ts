@@ -531,4 +531,99 @@ describe('Authenticated admin HTTP contract alignment (mocked DB)', () => {
     expect(csvRes.headers['content-type']).toContain('text/csv')
     expect(csvRes.text).toContain('Hiring Manager')
   })
+
+  it('preserves existing Job ID SW-2026-TNUN when editing experience to 0.5–2 Years', async () => {
+    const { mockPool } = createAdminMockPool()
+    setPoolForTests(mockPool)
+    const app = createApp()
+
+    const createRes = await request(app)
+      .post('/api/admin/jobs')
+      .set('Cookie', `smrikaam_session=${RAW_TOKEN}`)
+      .set('X-CSRF-Token', CSRF_TOKEN)
+      .send({
+        title: 'Junior Performance Marketing Executive',
+        jobRefId: 'SW-2026-TNUN',
+        location: 'Coimbatore',
+        experienceMin: 1,
+        experienceMax: 2,
+        status: 'published'
+      })
+    expect(createRes.status).toBe(201)
+    expect(createRes.body.job.jobRefId).toBe('SW-2026-TNUN')
+
+    const editRes = await request(app)
+      .put(`/api/admin/jobs/${JOB_ID}`)
+      .set('Cookie', `smrikaam_session=${RAW_TOKEN}`)
+      .set('X-CSRF-Token', CSRF_TOKEN)
+      .send({
+        title: 'Junior Performance Marketing Executive',
+        jobRefId: 'SW-2026-TNUN',
+        experienceMin: 0.5,
+        experienceMax: 2
+      })
+    expect(editRes.status).toBe(200)
+    expect(editRes.body.job.jobRefId).toBe('SW-2026-TNUN')
+  })
+
+  it('distinguishes PG 22P02 integer mismatch from invalid UUID syntax', async () => {
+    const makePoolWith22P02 = (pgMessage: string) => {
+      const runQuery = async (text: string, params: unknown[] = []) => {
+        if (/FROM sessions s\s+JOIN admin_users u/i.test(text) && params[0] === hashToken(RAW_TOKEN)) {
+          return {
+            rows: [
+              {
+                session_id: SESSION_ID,
+                csrf_token: CSRF_TOKEN,
+                expires_at: new Date(Date.now() + 3600_000),
+                revoked_at: null,
+                user_id: ADMIN_ID,
+                full_name: 'Audit Test Admin',
+                email: 'audit-admin@example.com',
+                job_title: 'Super Admin',
+                is_active: true
+              }
+            ]
+          }
+        }
+        if (/FROM admin_user_roles aur\s+JOIN roles r/i.test(text)) return { rows: [{ slug: 'super_admin' }] }
+        if (/FROM admin_user_roles aur\s+JOIN role_permissions/i.test(text)) {
+          return { rows: [{ code: 'jobs.read' }, { code: 'jobs.write' }] }
+        }
+        if (/UPDATE sessions SET last_seen_at/i.test(text)) return { rows: [] }
+        if (/SELECT id, status.*FROM jobs WHERE id = \$1/i.test(text)) {
+          return { rows: [{ id: JOB_ID, status: 'published', experienceMin: 1, experienceMax: 2 }] }
+        }
+        if (/UPDATE jobs SET/i.test(text)) {
+          const err = new Error(pgMessage) as Error & { code?: string }
+          err.code = '22P02'
+          throw err
+        }
+        return { rows: [] }
+      }
+      return { query: runQuery, connect: async () => ({ query: runQuery, release: () => {} }), end: async () => {} } as never
+    }
+
+    setPoolForTests(makePoolWith22P02('invalid input syntax for type integer: "0.5"'))
+    const appInt = createApp()
+    const intRes = await request(appInt)
+      .put(`/api/admin/jobs/${JOB_ID}`)
+      .set('Cookie', `smrikaam_session=${RAW_TOKEN}`)
+      .set('X-CSRF-Token', CSRF_TOKEN)
+      .send({ experienceMin: 0.5, experienceMax: 2 })
+    expect(intRes.status).toBe(503)
+    expect(intRes.body.code).toBe('SCHEMA_MIGRATION_REQUIRED')
+    expect(intRes.body.error).not.toContain('Invalid identifier format')
+
+    setPoolForTests(makePoolWith22P02('invalid input syntax for type uuid: "not-a-uuid"'))
+    const appUuid = createApp()
+    const uuidRes = await request(appUuid)
+      .put('/api/admin/jobs/not-a-uuid')
+      .set('Cookie', `smrikaam_session=${RAW_TOKEN}`)
+      .set('X-CSRF-Token', CSRF_TOKEN)
+      .send({ experienceMin: 0.5, experienceMax: 2 })
+    expect(uuidRes.status).toBe(400)
+    expect(uuidRes.body.code).toBe('INVALID_ID')
+    expect(uuidRes.body.error).toBe('Invalid identifier format.')
+  })
 })
