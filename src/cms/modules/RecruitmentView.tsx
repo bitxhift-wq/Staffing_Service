@@ -293,8 +293,18 @@ export function JobsManagementView({
       setFormError('Position title is required.')
       return
     }
-    const expMin = Math.max(0, Number(draft.experienceMin) || 0)
-    const expMax = Math.max(0, Number(draft.experienceMax) || 0)
+    const expMin = Number(draft.experienceMin)
+    const expMax = Number(draft.experienceMax)
+    if (!Number.isFinite(expMin) || expMin < 0) {
+      setFormTab('core')
+      setFormError('Minimum experience must be 0 or greater.')
+      return
+    }
+    if (!Number.isFinite(expMax) || expMax < 0) {
+      setFormTab('core')
+      setFormError('Maximum experience must be 0 or greater.')
+      return
+    }
     if (expMax > 0 && expMax < expMin) {
       setFormTab('core')
       setFormError('Maximum experience cannot be less than minimum experience.')
@@ -704,10 +714,11 @@ export function JobsManagementView({
                       </select>
                     </div>
                     <div className="cms-field">
-                      <label>Min Experience (Years)</label>
+                      <label>Min Experience (Years — 0.5 = 6 months)</label>
                       <input
                         type="number"
                         min={0}
+                        step="0.5"
                         className="cms-input"
                         value={draft.experienceMin}
                         onChange={(e) => setDraft({ ...draft, experienceMin: Number(e.target.value) })}
@@ -718,6 +729,7 @@ export function JobsManagementView({
                       <input
                         type="number"
                         min={0}
+                        step="0.5"
                         className="cms-input"
                         value={draft.experienceMax}
                         onChange={(e) => setDraft({ ...draft, experienceMax: Number(e.target.value) })}

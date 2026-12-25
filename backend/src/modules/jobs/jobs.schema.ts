@@ -28,6 +28,21 @@ const optionalNullableNumber = z.preprocess(
   z.number().finite().nonnegative().nullable().optional()
 )
 
+const optionalExperience = (fallback: number) =>
+  z.preprocess(
+    (val) => {
+      if (val === '' || val === null || val === undefined) return undefined
+      if (typeof val === 'string') {
+        const trimmed = val.trim()
+        if (!trimmed) return undefined
+        const num = Number(trimmed)
+        return Number.isNaN(num) ? val : num
+      }
+      return val
+    },
+    z.number().finite().min(0, 'Experience cannot be negative.').max(100, 'Experience cannot exceed 100 years.').optional().default(fallback)
+  )
+
 const optionalInt = (fallback: number, min = 0) =>
   z.preprocess(
     (val) => {
@@ -100,8 +115,8 @@ const RawJobObjectSchema = z.object({
 
   // Experience
   experience: z.string().trim().max(80).optional(),
-  experienceMin: optionalInt(0, 0),
-  experienceMax: optionalInt(0, 0),
+  experienceMin: optionalExperience(0),
+  experienceMax: optionalExperience(0),
 
   // Compensation (genuinely optional)
   salaryMin: optionalNullableNumber,
@@ -138,9 +153,13 @@ const RawJobObjectSchema = z.object({
 })
 
 function formatExperienceLabel(min: number, max: number): string {
-  if (min > 0 && max > 0) return min === max ? `${min} Year${min === 1 ? '' : 's'}` : `${min}–${max} Years`
-  if (min > 0) return `${min}+ Years`
-  if (max > 0) return `0–${max} Years`
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(1))))
+  if (min === 0.5 && max === 0.5) return '6 Months'
+  if (min > 0 && max > 0) return min === max ? `${fmt(min)} Year${min === 1 ? '' : 's'}` : `${fmt(min)}–${fmt(max)} Years`
+  if (min === 0.5) return '6+ Months'
+  if (min > 0) return `${fmt(min)}+ Years`
+  if (max === 0.5) return '0–6 Months'
+  if (max > 0) return `0–${fmt(max)} Years`
   return ''
 }
 
