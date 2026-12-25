@@ -281,6 +281,13 @@ describe('Job creation validation audit & sample requisition', () => {
       expect(expErr.error.issues[0].path.join('.')).toBe('experienceMax')
     }
 
+    const negExpErr = CreateJobSchema.safeParse({
+      title: 'Engineer',
+      experienceMin: -0.5,
+      experienceMax: 2
+    })
+    expect(negExpErr.success).toBe(false)
+
     const salErr = CreateJobSchema.safeParse({
       title: 'Engineer',
       salaryMin: 1000000,
@@ -290,6 +297,33 @@ describe('Job creation validation audit & sample requisition', () => {
     if (!salErr.success) {
       expect(salErr.error.issues[0].path.join('.')).toBe('salaryMax')
     }
+  })
+
+  it('supports decimal experience values (e.g. 0.5 years as 6 months, 0.5–2, 1.5–2.5)', () => {
+    const range = CreateJobSchema.parse({
+      title: 'Junior BDE',
+      experienceMin: 0.5,
+      experienceMax: 2
+    })
+    expect(range.experienceMin).toBe(0.5)
+    expect(range.experienceMax).toBe(2)
+    expect(range.experience).toBe('0.5–2 Years')
+
+    const sixMonths = CreateJobSchema.parse({
+      title: 'Intern Analyst',
+      experienceMin: 0.5,
+      experienceMax: 0.5
+    })
+    expect(sixMonths.experience).toBe('6 Months')
+
+    const fromString = CreateJobSchema.parse({
+      title: 'Associate',
+      experienceMin: '1.5',
+      experienceMax: '2.5'
+    })
+    expect(fromString.experienceMin).toBe(1.5)
+    expect(fromString.experienceMax).toBe(2.5)
+    expect(fromString.experience).toBe('1.5–2.5 Years')
   })
 
   it('supports partial updates via UpdateJobSchema without dropping cleared optional fields', () => {
