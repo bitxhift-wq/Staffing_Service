@@ -131,10 +131,35 @@ export function mapJobRow(row: Record<string, unknown>, includeConfidential = fa
 }
 
 function formatExperience(min: number, max: number): string {
-  if (min <= 0 && max <= 0) return 'Open Experience'
-  if (max > min) return `${min}–${max} Years`
-  if (min > 0) return `${min}+ Years`
-  return `Up to ${max} Years`
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(Number(n.toFixed(1))))
+  if (min <= 0 && max <= 0) return '0 Years (Fresher)'
+  if (min === 0.5 && max === 0.5) return '6 Months'
+  if (max > min) return `${fmt(min)}–${fmt(max)} Years`
+  if (min === max) return `${fmt(min)} Year${min === 1 ? '' : 's'}`
+  if (min > 0) return `${fmt(min)}+ Years`
+  return `0–${fmt(max)} Years`
+}
+
+function parseExperienceRange(
+  rawMin: unknown,
+  rawMax: unknown,
+  fallbackMin = 0,
+  fallbackMax = 0
+): { min: number; max: number } | { error: string } {
+  const parseVal = (val: unknown, fallback: number, label: string): number | { error: string } => {
+    if (val === undefined || val === null || val === '') return fallback
+    const num = Number(val)
+    if (!Number.isFinite(num)) return { error: `${label} must be a valid number.` }
+    if (num < 0) return { error: `${label} cannot be negative.` }
+    if (num > 100) return { error: `${label} cannot exceed 100 years.` }
+    return num
+  }
+  const min = parseVal(rawMin, fallbackMin, 'Minimum experience')
+  if (typeof min === 'object') return min
+  const max = parseVal(rawMax, fallbackMax, 'Maximum experience')
+  if (typeof max === 'object') return max
+  if (max < min) return { error: 'Maximum experience cannot be less than minimum experience.' }
+  return { min, max }
 }
 
 export async function handleRecruitmentRoutes(
@@ -728,6 +753,12 @@ export async function handleRecruitmentRoutes(
       return true
     }
 
+    const expRange = parseExperienceRange(body.experienceMin, body.experienceMax, 0, 0)
+    if ('error' in expRange) {
+      sendError(res, 400, expRange.error)
+      return true
+    }
+
     const skills = Array.isArray(body.skills)
       ? body.skills.map((s) => String(s).trim()).filter(Boolean)
       : String(body.skills || '')
@@ -761,8 +792,8 @@ export async function handleRecruitmentRoutes(
       location,
       String(body.country || 'India').trim(),
       String(body.employmentType || 'Full-time').trim(),
-      Number(body.experienceMin || 0),
-      Number(body.experienceMax || 0),
+      expRange.min,
+      expRange.max,
       body.salaryMin !== null && body.salaryMin !== undefined && body.salaryMin !== '' ? Number(body.salaryMin) : null,
       body.salaryMax !== null && body.salaryMax !== undefined && body.salaryMax !== '' ? Number(body.salaryMax) : null,
       String(body.salaryCurrency || 'INR').trim().toUpperCase(),
@@ -847,6 +878,17 @@ export async function handleRecruitmentRoutes(
           )
         : String(existing.skills_json)
 
+    const expRange = parseExperienceRange(
+      body.experienceMin,
+      body.experienceMax,
+      Number(existing.experience_min ?? 0),
+      Number(existing.experience_max ?? 0)
+    )
+    if ('error' in expRange) {
+      sendError(res, 400, expRange.error)
+      return true
+    }
+
     const descHtml =
       body.descriptionHtml !== undefined
         ? sanitizeRichHtml(String(body.descriptionHtml))
@@ -874,8 +916,8 @@ export async function handleRecruitmentRoutes(
       body.location !== undefined ? String(body.location).trim() : String(existing.location),
       body.country !== undefined ? String(body.country).trim() : String(existing.country),
       body.employmentType !== undefined ? String(body.employmentType).trim() : String(existing.employment_type),
-      body.experienceMin !== undefined ? Number(body.experienceMin) : Number(existing.experience_min),
-      body.experienceMax !== undefined ? Number(body.experienceMax) : Number(existing.experience_max),
+      expRange.min,
+      expRange.max,
       body.salaryMin !== undefined ? (body.salaryMin === '' || body.salaryMin === null ? null : Number(body.salaryMin)) : (existing.salary_min === null ? null : Number(existing.salary_min)),
       body.salaryMax !== undefined ? (body.salaryMax === '' || body.salaryMax === null ? null : Number(body.salaryMax)) : (existing.salary_max === null ? null : Number(existing.salary_max)),
       body.salaryCurrency !== undefined ? String(body.salaryCurrency).trim().toUpperCase() : String(existing.salary_currency),

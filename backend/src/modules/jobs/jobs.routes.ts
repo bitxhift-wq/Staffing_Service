@@ -2,7 +2,7 @@ import { Router } from 'express'
 import { query } from '../../config/database.js'
 import { requireAuth, requireCsrf } from '../../middleware/auth.middleware.js'
 import { requirePermission } from '../../middleware/rbac.middleware.js'
-import { notFound } from '../../utils/errors.js'
+import { badRequest, notFound } from '../../utils/errors.js'
 import { slugify } from '../../utils/slug.js'
 import { recordAuditLog } from '../audit/audit.service.js'
 import { CreateJobSchema, JobPublishSchema, UpdateJobSchema } from './jobs.schema.js'
@@ -317,8 +317,32 @@ adminJobsRouter.put('/:id', requireAuth, requireCsrf, requirePermission('jobs.wr
     const input = UpdateJobSchema.parse(req.body) as Record<string, unknown>
     const jobId = req.params.id
 
-    const existing = await query('SELECT id, status FROM jobs WHERE id = $1 AND deleted_at IS NULL', [jobId])
+    const existing = await query<{
+      id: string
+      status: string
+      experienceMin?: number | string | null
+      experienceMax?: number | string | null
+    }>(
+      'SELECT id, status, experience_min::float8 AS "experienceMin", experience_max::float8 AS "experienceMax" FROM jobs WHERE id = $1 AND deleted_at IS NULL',
+      [jobId]
+    )
     if (existing.rows.length === 0) throw notFound('Job posting not found.')
+
+    if (input.experienceMin !== undefined || input.experienceMax !== undefined) {
+      const nextMin =
+        input.experienceMin !== undefined ? Number(input.experienceMin) : Number(existing.rows[0].experienceMin ?? 0)
+      const nextMax =
+        input.experienceMax !== undefined ? Number(input.experienceMax) : Number(existing.rows[0].experienceMax ?? 0)
+      if (!Number.isFinite(nextMin) || nextMin < 0) {
+        throw badRequest('Minimum experience must be 0 or greater.')
+      }
+      if (!Number.isFinite(nextMax) || nextMax < 0) {
+        throw badRequest('Maximum experience must be 0 or greater.')
+      }
+      if (nextMax < nextMin) {
+        throw badRequest('Maximum experience cannot be less than minimum experience.')
+      }
+    }
 
     const sets: string[] = []
     const values: unknown[] = []
@@ -470,8 +494,8 @@ adminJobsRouter.post('/:id/duplicate', requireAuth, requireCsrf, requirePermissi
         o.work_mode || '',
         o.shift_timing || '',
         o.experience || '',
-        o.experience_min || 0,
-        o.experience_max || 0,
+        Number(o.experience_min ?? 0),
+        Number(o.experience_max ?? 0),
         o.salary_min ?? null,
         o.salary_max ?? null,
         o.salary_currency || 'INR',

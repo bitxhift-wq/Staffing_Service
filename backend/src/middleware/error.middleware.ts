@@ -58,11 +58,40 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
     return
   }
 
-  // Handle invalid UUID syntax
+  // Handle PostgreSQL invalid_text_representation (22P02)
   if (e.code === '22P02') {
+    const msg = e.message || String(err)
+    if (/uuid/i.test(msg)) {
+      res.status(400).json({
+        error: 'Invalid identifier format.',
+        code: 'INVALID_ID'
+      })
+      return
+    }
+    if (/type integer/i.test(msg)) {
+      logger.error('Database column expects integer — decimal migration may be pending', {
+        requestId: req.requestId,
+        method: req.method,
+        path: req.path,
+        pgCode: e.code,
+        error: msg
+      })
+      res.status(503).json({
+        error: 'Database schema does not yet accept decimal values for this field. Please apply pending migrations.',
+        code: 'SCHEMA_MIGRATION_REQUIRED'
+      })
+      return
+    }
+    logger.warn('PostgreSQL invalid text representation', {
+      requestId: req.requestId,
+      method: req.method,
+      path: req.path,
+      pgCode: e.code,
+      error: msg
+    })
     res.status(400).json({
-      error: 'Invalid identifier format.',
-      code: 'INVALID_ID'
+      error: 'Invalid numeric or field value format.',
+      code: 'INVALID_INPUT'
     })
     return
   }

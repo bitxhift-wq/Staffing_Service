@@ -346,8 +346,8 @@ export function JobEditorView({
     location: initialJob?.location || 'Coimbatore',
     country: initialJob?.country || 'India',
     employmentType: initialJob?.employmentType || 'Full-time',
-    experienceMin: initialJob?.experienceMin ?? 2,
-    experienceMax: initialJob?.experienceMax ?? 5,
+    experienceMin: initialJob?.experienceMin ?? 0,
+    experienceMax: initialJob?.experienceMax ?? 2,
     salaryMin: initialJob?.salaryMin !== null && initialJob?.salaryMin !== undefined ? String(initialJob.salaryMin) : '',
     salaryMax: initialJob?.salaryMax !== null && initialJob?.salaryMax !== undefined ? String(initialJob.salaryMax) : '',
     salaryCurrency: initialJob?.salaryCurrency || 'INR',
@@ -376,12 +376,29 @@ export function JobEditorView({
   }, [])
 
   const submitJob = async (overrideStatus?: string) => {
+    const expMin = Number(form.experienceMin)
+    const expMax = Number(form.experienceMax)
+    if (!Number.isFinite(expMin) || expMin < 0) {
+      setError('Minimum experience must be 0 or greater.')
+      return
+    }
+    if (!Number.isFinite(expMax) || expMax < 0) {
+      setError('Maximum experience must be 0 or greater.')
+      return
+    }
+    if (expMax < expMin) {
+      setError('Maximum experience cannot be less than minimum experience.')
+      return
+    }
+
     setSaving(true)
     setError('')
     try {
       const targetStatus = overrideStatus || form.status
       const payload = {
         ...form,
+        experienceMin: expMin,
+        experienceMax: expMax,
         status: targetStatus,
         categoryId: form.categoryId ? Number(form.categoryId) : null,
         assignedTo: form.assignedTo ? Number(form.assignedTo) : null,
@@ -510,12 +527,12 @@ export function JobEditorView({
         </div>
 
         <div className="cms-field">
-          <label>Experience Minimum (Years)</label>
-          <input type="number" min={0} step="0.5" className="cms-input" value={form.experienceMin} onChange={(e) => setForm({ ...form, experienceMin: Number(e.target.value) })} />
+          <label>Experience Minimum (Years — 0 = Fresher, 0.5 = 6 months)</label>
+          <input type="number" min={0} step="any" className="cms-input" value={form.experienceMin} onChange={(e) => setForm({ ...form, experienceMin: Number(e.target.value) })} />
         </div>
         <div className="cms-field">
           <label>Experience Maximum (Years)</label>
-          <input type="number" min={0} step="0.5" className="cms-input" value={form.experienceMax} onChange={(e) => setForm({ ...form, experienceMax: Number(e.target.value) })} />
+          <input type="number" min={0} step="any" className="cms-input" value={form.experienceMax} onChange={(e) => setForm({ ...form, experienceMax: Number(e.target.value) })} />
         </div>
 
         <div className="cms-field">
